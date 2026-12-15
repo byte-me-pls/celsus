@@ -863,6 +863,8 @@ version = "0.2611.11"
 dependencies = [
  "celsus-core",
  "celsus-pdf",
+ "celsus-testapi",
+ "serde_json",
  "thiserror 2.0.21",
  "uniffi",
 ]
@@ -926,6 +928,15 @@ dependencies = [
  "keyring",
  "rusqlite",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "celsus-testapi"
+version = "0.2611.11"
+dependencies = [
+ "celsus-core",
+ "getrandom 0.3.4",
  "serde_json",
 ]
 

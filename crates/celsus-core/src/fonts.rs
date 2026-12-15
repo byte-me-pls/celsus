@@ -315,6 +315,15 @@ impl FontSet {
             ("LiberationSerif-Italic.ttf", Family::Serif, false, true),
             ("LiberationSerif-BoldItalic.ttf", Family::Serif, true, true),
             ("LiberationMono-Regular.ttf", Family::Mono, false, false),
+            // Android. From version 12 on `Roboto-Regular.ttf` is one file for every weight, read as its
+            // regular, and the fixed weights are in `RobotoStatic`.
+            ("DroidSansMono.ttf", Family::Mono, false, false),
+            ("CutiveMono.ttf", Family::Mono, false, false),
+            ("Roboto-Regular.ttf", Family::Sans, false, false),
+            ("RobotoStatic-Regular.ttf", Family::Sans, false, false),
+            ("Roboto-Bold.ttf", Family::Sans, true, false),
+            ("Roboto-Italic.ttf", Family::Sans, false, true),
+            ("Roboto-BoldItalic.ttf", Family::Sans, true, true),
             ("NotoSans-Regular.ttf", Family::Sans, false, false),
             ("NotoSans-Bold.ttf", Family::Sans, true, false),
             ("NotoSans-Italic.ttf", Family::Sans, false, true),

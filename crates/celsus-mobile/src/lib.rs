@@ -5,6 +5,13 @@
 
 use std::sync::{Mutex, mpsc};
 
+mod translate;
+
+pub use translate::{
+    LeftBlock, Plan, Probe, Progress, Provider, Reached, Stage, TestProvider, Translation,
+    check_address, test_provider, vet_address,
+};
+
 uniffi::setup_scaffolding!();
 
 /// Why the engine could not do what was asked. The message is meant for a developer, not for the reader.
@@ -14,6 +21,9 @@ pub enum EngineError {
     Open { message: String },
     #[error("page {page}: {message}")]
     Page { page: u32, message: String },
+    /// What was asked is not allowed or not complete; nothing was done.
+    #[error("{message}")]
+    Refused { message: String },
 }
 
 /// What one page holds, as far as translating it goes.
@@ -210,7 +220,7 @@ pub fn engine_version() -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -220,7 +230,7 @@ mod tests {
     }
 
     /// A one-page PDF with a line of text, built by hand so the test needs no file.
-    fn one_page_pdf() -> Vec<u8> {
+    pub(crate) fn one_page_pdf() -> Vec<u8> {
         let text = "BT /F1 12 Tf 72 720 Td (A page of the book that is to be translated) Tj ET";
         let objects = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
