@@ -85,7 +85,7 @@ export function ReaderSettings() {
   const change = (patch: Partial<ReaderPrefs>) => store.set({ reader: { ...store.settings.reader, ...patch } });
 
   return (
-    <>
+    <View style={styles.whole}>
       <Screen title="Reading settings">
         <Card style={[styles.preview, { backgroundColor: prefs.paper === 'black' ? '#0f0e0d' : paper.ground }]}>
           <Text
@@ -171,11 +171,12 @@ export function ReaderSettings() {
         </Card>
       </Screen>
       {notice}
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  whole: { flex: 1 },
   preview: { height: 118, paddingVertical: 14, paddingHorizontal: 16 },
   sizeRow: { flexDirection: 'row', alignItems: 'center', gap: 14, height: 44, paddingHorizontal: 4 },
   letter: { fontFamily: fonts.serif, color: colors.ink },
