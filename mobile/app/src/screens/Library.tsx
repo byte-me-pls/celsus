@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -88,7 +88,7 @@ export function Library() {
   const [sheetHeight, setSheetHeight] = useState(0);
   const [countProblem, setCountProblem] = useState<string | null>(null);
   const slide = useRef(new Animated.Value(0)).current;
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(0);
   const viewport = useRef(0);
   const rows = useRef(new Map<string, number>());

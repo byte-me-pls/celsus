@@ -556,8 +556,8 @@ const styles = StyleSheet.create({
   flipped: { transform: [{ scaleX: -1 }] },
   progress: { flex: 1, gap: 8 },
   progressText: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  pageOf: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.ink },
-  status: { flexShrink: 1, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.soft },
+  pageOf: { flexShrink: 0, fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.ink },
+  status: { flex: 1, textAlign: 'right', fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.soft },
   track: { height: 4, borderRadius: 2, backgroundColor: colors.raised2, overflow: 'hidden' },
   trackPart: { position: 'absolute', left: 0, top: 0, height: 4, borderRadius: 2 },
 });

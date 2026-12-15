@@ -145,10 +145,10 @@ const styles = StyleSheet.create({
     borderColor: colors.line2,
   },
   binderLabel: { alignSelf: 'stretch', marginHorizontal: 8, height: 3, borderRadius: 2 },
-  binderTitle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 14, color: colors.ink },
+  binderTitle: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14, color: colors.ink },
   badge: { minWidth: 22, height: 22, paddingHorizontal: 5, borderRadius: 11, backgroundColor: colors.line, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14, color: colors.ink },
 
   ghost: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line2, borderRadius: 3 },
-  ghostMark: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  ghostMark: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
 });

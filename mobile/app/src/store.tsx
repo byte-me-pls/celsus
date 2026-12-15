@@ -18,7 +18,9 @@ export type Settings = {
   reader: ReaderPrefs;
 };
 
-const defaults: Settings = { welcomed: false, sample: false, target: 'en', sync: false, reader: defaultReaderPrefs };
+// The sample library starts switched on, so the app has something to show before any PDF is added; Account
+// switches it off.
+const defaults: Settings = { welcomed: false, sample: true, target: 'en', sync: false, reader: defaultReaderPrefs };
 
 type Store = {
   /** The reader's own books, then the sample ones while those are on. */
