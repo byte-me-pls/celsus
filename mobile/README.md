@@ -13,8 +13,11 @@ The app needs a development build; Expo Go cannot load the engine.
 
 ## What it does today
 
-One screen: pick a PDF, and the engine counts its pages, the blocks it would translate, the ones it would leave alone,
-the pictures and the characters. It is there to prove the path from JavaScript to Rust and back, not as a feature.
+The library: add a PDF and it stands on the shelf as a spine with its title down it. The file is copied into the
+app's own folder, and the list of books is kept beside it in `library.json`. Tap a book and the engine counts what
+there is to translate in it; the count is kept, so it is made once. A book can be removed.
+
+Reading and translating are not there yet.
 
 ## Building for Android
 
