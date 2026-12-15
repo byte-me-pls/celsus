@@ -149,6 +149,9 @@ pub fn default_fonts_dir() -> String {
     } else if cfg!(target_os = "macos") {
         // The fonts macOS ships, `Supplemental` (Arial, Times New Roman) included.
         "/System/Library/Fonts".into()
+    } else if cfg!(target_os = "android") {
+        // The fonts Android ships (Roboto and the Noto families); every app may read them.
+        "/system/fonts".into()
     } else {
         "/usr/share/fonts".into()
     }
