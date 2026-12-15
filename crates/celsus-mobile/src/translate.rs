@@ -637,6 +637,40 @@ mod tests {
         std::fs::remove_dir_all(desk).unwrap();
     }
 
+    /// The app's own fonts do when the system has none the engine knows. Run with `CELSUS_TEST_SPARE_FONTS` set
+    /// to a folder holding them under the names the app gives them.
+    #[test]
+    fn the_apps_own_fonts_stand_in_for_the_systems() {
+        let Some(spare) = std::env::var("CELSUS_TEST_SPARE_FONTS")
+            .ok()
+            .filter(|d| !d.is_empty())
+        else {
+            return;
+        };
+        let desk = desk("spare");
+        let test = test_provider().unwrap();
+        let mut plan = plan(
+            &desk,
+            "/no/fonts/here",
+            local(&test, &test.key, &test.model),
+        );
+        plan.spare_fonts = Some(spare);
+        let ended = finish(&Translation::start(plan.clone()).unwrap());
+        assert_eq!(
+            (ended.stage, ended.blocks_translated, ended.blocks_left),
+            (Stage::Done, 1, 0),
+            "{:?}",
+            ended.problem
+        );
+        let translated = Book::open(plan.output).unwrap();
+        assert!(
+            translated.page_text(1).unwrap().blocks[0]
+                .text
+                .starts_with("Á págé")
+        );
+        std::fs::remove_dir_all(desk).unwrap();
+    }
+
     #[test]
     fn a_refused_key_ends_the_translation_and_is_not_repeated_in_the_message() {
         let Some(fonts) = system_fonts() else { return };
