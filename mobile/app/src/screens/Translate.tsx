@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Icon } from '../components/Icon';
 import { clothOf } from '../components/Spine';
 import { languages } from '../languages';
 import { countCharacters } from '../library';
 import { useNav } from '../nav';
+import { hasOwnKey } from '../provider';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Card, Primary, Radio, Screen, Secondary, Sub, number, text, useNotBuilt } from '../ui';
@@ -18,13 +18,33 @@ const rightToLeft = ['ar'];
 export function Translate({ bookId }: { bookId: string }) {
   const nav = useNav();
   const store = useStore();
-  const { notice, say } = useNotBuilt();
+  const { notice, tell } = useNotBuilt();
   const book = store.books.find((b) => b.id === bookId);
 
   const [target, setTarget] = useState(store.settings.target);
-  const [ocr, setOcr] = useState(true);
-  const [terms, setTerms] = useState(true);
   const [uncounted, setUncounted] = useState(false);
+  const [starting, setStarting] = useState(false);
+  // Whether the reader's own provider is used; null until the secure storage has answered.
+  const [own, setOwn] = useState<boolean | null>(null);
+
+  // This screen is mounted afresh on coming back from the key screen, so asking once is enough.
+  useEffect(() => {
+    let alive = true;
+    void hasOwnKey().then((has) => alive && setOwn(has));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Why a translation did not start is said once, here.
+  const { problem, clearProblem } = store;
+  useEffect(() => {
+    if (!problem) return;
+    tell(problem);
+    clearProblem();
+    // `tell` is made anew on every draw; the problem alone decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problem, clearProblem]);
 
   // Coming back from "All languages" with another language chosen there.
   useEffect(() => setTarget(store.settings.target), [store.settings.target]);
@@ -82,10 +102,21 @@ export function Translate({ bookId }: { bookId: string }) {
         <>
           <Primary
             label={`Translate to ${chosen?.name ?? target} · ${number(book.pages)} ${book.pages === 1 ? 'page' : 'pages'}`}
-            onPress={() => say('Translating')}
+            disabled={starting || own === null}
+            onPress={() => {
+              if (book.sample) {
+                tell('A sample book has no file behind it to translate. Add a PDF of your own.');
+                return;
+              }
+              setStarting(true);
+              void store.translate(book, target).then((started) => {
+                setStarting(false);
+                if (started) nav.go('translations');
+              });
+            }}
           />
           <Pressable onPress={() => nav.push({ name: 'key' })} accessibilityRole="button" style={styles.link}>
-            <Text style={styles.linkText}>Use my own key (no pages used)</Text>
+            <Text style={styles.linkText}>{own ? 'Change my own key' : 'Use my own key'}</Text>
           </Pressable>
         </>
       }
@@ -133,38 +164,26 @@ export function Translate({ bookId }: { bookId: string }) {
         </Pressable>
       </Card>
 
-      <Card>
-        <Check label="Read scanned pages (OCR)" on={ocr} onChange={setOcr} />
-        <Check label="Keep terms of the field as written" on={terms} onChange={setTerms} line />
-      </Card>
-
       <View style={styles.uses}>
-        <Text style={styles.usesLabel}>Pages this uses</Text>
-        <Text style={styles.usesValue} accessibilityLabel="not known">
-          —
-        </Text>
+        <Text style={styles.usesLabel}>Translated by</Text>
+        <Text style={styles.usesValue}>{own === null ? '' : own ? 'Your own key' : 'Test provider'}</Text>
       </View>
-      <Sub style={styles.aside}>There is no plan or price yet, so what this would use is not known.</Sub>
-      <Sub style={styles.aside}>
-        The PDF never leaves your phone. Only the text to translate is sent, and the page is rebuilt here.
-      </Sub>
+      {own === false && (
+        <Sub style={styles.aside}>
+          The test provider runs inside this app and translates nothing: it gives the text back with accents on its
+          vowels, so you can see the page being rebuilt. Nothing leaves your phone. Add your own key for a real
+          translation.
+        </Sub>
+      )}
+      {own === true && (
+        <Sub style={styles.aside}>
+          The PDF never leaves your phone. Only the text to translate is sent, to the address you gave, and the page
+          is rebuilt here.
+        </Sub>
+      )}
+      <Sub style={styles.aside}>Scanned pages are not read yet: a page that is a picture stays as it is.</Sub>
       {notice}
     </Screen>
-  );
-}
-
-/** A row with a tick box, as the design's checkbox rows. */
-function Check({ label, on, onChange, line }: { label: string; on: boolean; onChange: (on: boolean) => void; line?: boolean }) {
-  return (
-    <Pressable
-      onPress={() => onChange(!on)}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: on }}
-      style={[styles.row, line && styles.line]}
-    >
-      <View style={[styles.box, on && styles.boxOn]}>{on && <Icon name="check" color={colors.onEmber} size={14} weight={2.4} />}</View>
-      <Text style={styles.rowLabel}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -190,16 +209,6 @@ const styles = StyleSheet.create({
   line: { borderTopWidth: 1, borderTopColor: colors.raised2 },
   rowLabel: { flex: 1, fontFamily: fonts.sans, fontSize: 15, lineHeight: 20, color: colors.ink },
   note: { fontFamily: fonts.sans, fontSize: 13, color: colors.soft },
-  box: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: colors.line2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  boxOn: { borderColor: colors.ember, backgroundColor: colors.ember },
   uses: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 2, marginTop: 2 },
   usesLabel: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.ink2 },
   usesValue: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, color: colors.soft },

@@ -3,7 +3,13 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { EngineError, PdfBook } from './engine';
 
 /** How far a translation into one language has got. */
-export type Translation = { language: string; /** 0 to 100. */ progress: number };
+export type Translation = {
+  language: string;
+  /** 0 to 100. */
+  progress: number;
+  /** The translated PDF's name inside `books/`, once there is one. */
+  file?: string;
+};
 
 /** A PDF on the shelf. The file itself is kept in the app's own folder, under `books/`. */
 export type Book = {
@@ -34,9 +40,20 @@ export type Book = {
 const shelf = () => new File(Paths.document, 'library.json');
 const folder = () => new Directory(Paths.document, 'books');
 
+/** The plain path of a file inside `books/`, as the engine takes it. */
+export function pathIn(name: string): string {
+  return decodeURIComponent(new File(folder(), name).uri.replace(/^file:\/\//, ''));
+}
+
 /** The plain path the engine opens. */
 export function pathOf(book: Book): string {
-  return decodeURIComponent(new File(folder(), book.file).uri.replace(/^file:\/\//, ''));
+  return pathIn(book.file);
+}
+
+/** The names a book's translation into `language` is kept under: the PDF, and the translations themselves. */
+export function translationFiles(book: Book, language: string): { pdf: string; kept: string } {
+  const safe = language.replace(/[^A-Za-z0-9-]/g, '');
+  return { pdf: `${book.id}.${safe}.pdf`, kept: `${book.id}.${safe}.json` };
 }
 
 export function loadBooks(): Book[] {
@@ -99,15 +116,25 @@ export function addBook(pickedUri: string, name: string, books: Book[]): Book {
 export function removeBook(book: Book, books: Book[]): Book[] {
   const file = new File(folder(), book.file);
   if (file.exists) file.delete();
+  // Its translations go with it.
+  for (const t of book.translations) {
+    for (const name of Object.values(translationFiles(book, t.language))) {
+      const kept = new File(folder(), name);
+      if (kept.exists) kept.delete();
+    }
+  }
   const rest = books.filter((b) => b.id !== book.id);
   saveBooks(rest);
   return rest;
 }
 
-/** Open a book's PDF in the engine. The caller closes it with `uniffiDestroy()`. A sample book has none. */
-export function openPdf(book: Book): PdfBook {
+/**
+ * Open a book's PDF in the engine, or its translation when `translation` names that file. The caller closes it
+ * with `uniffiDestroy()`. A sample book has none.
+ */
+export function openPdf(book: Book, translation?: string): PdfBook {
   if (book.sample) throw new Error('A sample book has no file to open.');
-  return PdfBook.open(pathOf(book)) as PdfBook;
+  return PdfBook.open(translation ? pathIn(translation) : pathOf(book)) as PdfBook;
 }
 
 /** Read a small JSON file kept beside the library, or `fallback` if it is missing or broken. */

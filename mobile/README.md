@@ -16,11 +16,42 @@ The app needs a development build; Expo Go cannot load the engine.
 Every screen of the design is there. Some of them have nothing behind them yet and say so when pressed.
 
 Working: the library and its shelves, folders of lecture notes, search by title, author and folder, adding and
-removing PDFs, reading a PDF's text (reflowed to the phone, or placed as on the page, without its pictures), the
-reading and language settings, keeping your own API key in the phone's secure storage, the camera's viewfinder.
+removing PDFs, reading a PDF's text (reflowed to the phone, or placed as on the page, without its pictures),
+translating a PDF and reading the translation, stopping a translation and going on with it, the report of what a
+translation left in the original, the reading and language settings, keeping your own API key in the phone's secure
+storage and testing the connection, the camera's viewfinder.
 
-Not built: translating, signing in, plans and buying, syncing, searching inside books, drawing a page as an image,
-straightening and reading a photographed page.
+Not built: signing in, plans and buying, syncing, searching inside books, drawing a page as an image, reading scanned
+pages, straightening and reading a photographed page. A translation runs while the app is open; the phone may stop
+it when the app is in the background, and it is then listed as paused.
+
+## Translating
+
+The engine does it all (`crates/celsus-mobile/src/translate.rs`): it reads the PDF, sends the text of each page to an
+OpenAI-compatible provider, and writes the translated PDF beside the original in the app's own folder. What it is
+given is kept in a file next to the book, so a translation that stops and starts again asks for nothing twice.
+
+Who is asked:
+
+- **Your own key** (Account, Your own key), if one is stored. The key is kept in the phone's secure storage, handed to
+  the engine when a translation starts, and never written to a file or put in a message.
+- **The test provider**, otherwise. It is `crates/celsus-testapi` running inside the app: it speaks the OpenAI
+  protocol and gives the text back with accents on its vowels. It shows the whole path working and translates
+  nothing. It listens on the phone alone, on a port and with a key made anew each time the app starts.
+
+Where text may be sent is checked by the engine, not by the screen: `https://` anywhere; plain `http://` only to the
+phone itself, or to an address on your own network when the provider is "A model on your home network". An address
+with a name, a password or a `?` in it is refused. Android's backup of the app's files is switched off.
+
+To run the test provider on a computer instead, for a phone or another program to talk to:
+
+```sh
+cargo run -p celsus-testapi                      # this computer alone, 127.0.0.1:8787, prints a new key
+cargo run -p celsus-testapi -- --listen 0.0.0.0:8787   # the network too, over plain HTTP: a network you trust only
+```
+
+The models it offers choose what happens: `celsus-test` answers, `celsus-test-no-credit` says the account is out of
+credit, `celsus-test-busy` turns every other request away with "too many requests".
 
 A made-up sample library (`app/src/sample.ts`) is switched on to begin with, so there is something to look at;
 Account switches it off.
@@ -70,6 +101,7 @@ This has not been run yet.
 
 ## Adding to what the engine offers
 
-Add a function, record or object to `crates/celsus-mobile/src/lib.rs` with the `uniffi` attributes the file already
+Add a function, record or object to `crates/celsus-mobile/src` with the `uniffi` attributes the file already
 uses, run `npm run build:android`, and import it from `celsus-engine`. Calls run on the thread that draws the screen,
-so keep each one short: ask for a page at a time, not a whole book.
+so keep each one short: ask for a page at a time, not a whole book. Work that takes long runs on a thread of the
+engine's own and is asked how far it is, as `Translation` and `Probe` are.

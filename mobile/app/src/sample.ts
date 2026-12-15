@@ -66,20 +66,42 @@ export const sampleBooks: Book[] = [
 ];
 
 /** A translation that is running, waiting or done. */
+/** A block that was left in the original, and why. */
+export type Left = { page: number; why: string };
+
+/** What a finished or stopped translation did. */
+export type JobReport = {
+  translated: number;
+  left: number;
+  /** The first of the blocks left, with the reason for each. */
+  blocks: Left[];
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+};
+
+/** A translation of one book into one language: running, stopped or done. */
 export type Job = {
   id: string;
   bookId: string;
   title: string;
-  /** Language code translated into. */
   language: string;
-  /** Pages done so far. */
+  /** Pages gone through so far. */
   page: number;
   pages: number;
-  state: 'running' | 'paused' | 'done';
-  /** For a finished one: when, in words. */
+  /** `paused`: stopped by the reader or by the app being closed. `failed`: it could not go on. */
+  state: 'running' | 'paused' | 'done' | 'failed';
+  /** While running: seconds until the provider is asked again. */
+  waiting?: number;
+  /** For a failed one: why. */
+  problem?: string;
   when?: string;
+  finishedAt?: number;
   /** Blocks the model did not answer properly, left in the original. */
   leftOriginal?: number;
+  report?: JobReport;
+  /** Made with the test provider inside the app, which translates nothing. */
+  test?: boolean;
   sample?: true;
 };
 

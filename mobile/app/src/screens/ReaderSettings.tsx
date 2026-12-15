@@ -152,8 +152,8 @@ export function ReaderSettings() {
                 value={prefs.peek}
                 onChange={(peek) => {
                   change({ peek });
-                  // The choice is kept, but there is no translated sentence to tap until translating exists.
-                  tell('Your choice is kept. It needs a translation to act on, and translating is not built yet.');
+                  // The choice is kept, but the reader does not act on a tap yet.
+                  tell('Your choice is kept. Tapping a sentence to see the original is not built yet.');
                 }}
               />
             }

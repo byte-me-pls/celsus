@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.celsus.mobile"
+      "package": "app.celsus.mobile",
+      "allowBackup": false
     },
     "scheme": "celsus",
     "plugins": [

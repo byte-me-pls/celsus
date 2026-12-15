@@ -6,7 +6,7 @@
 import nativeModule from "./celsus_mobile-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct, uniffiFinalizationRegistry,
 } from "./celsus_mobile-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterBool, FfiConverterFloat32, FfiConverterObject, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterBool, FfiConverterFloat32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -18,6 +18,27 @@ const uniffiIsDebug =
   false;
 
 // Public interface members begin here.
+
+/**
+ * Check an address the reader typed, before it is saved. Gives it back tidied.
+ */
+export function checkAddress(address: string, localNetwork: boolean): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_check_address(
+        FfiConverterString.lower(address, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(localNetwork, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
 
 /**
  * The engine's version, to show in the app and to tell builds apart.
@@ -32,6 +53,27 @@ export function engineVersion(): string {
     );
     try {
         return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * Start the test provider inside the app, or give the one already started. It stands in for a real provider
+ * so that translating can be tried without an account: it gives the text back with accents on its vowels. It
+ * listens on this phone alone, on a port and with a key made anew each time the app starts.
+ */
+export function testProvider(): TestProvider /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_test_provider(
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeTestProvider.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -174,6 +216,52 @@ const FfiConverterTypeBlockText = (() => {
 })();
 
 /**
+ * A block that was left as it was in the original.
+ */
+export type LeftBlock = {
+    page: number,
+    why: string
+}
+
+/**
+ * Generated factory for {@link LeftBlock} record objects.
+ */
+export const LeftBlock = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<LeftBlock, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<LeftBlock>,
+    });
+})();
+
+const FfiConverterTypeLeftBlock = (() => {
+    type TypeName = LeftBlock;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                page: FfiConverterUInt32.readFromCursor(c), 
+                why: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.page, c);
+            FfiConverterString.writeIntoCursor(value.why, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.page) +
+             FfiConverterString.allocationSize(value.why);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * What one page holds, as far as translating it goes.
  */
 export type PageSummary = {
@@ -300,11 +388,429 @@ const FfiConverterTypePageText = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * The model provider translations are asked of.
+ */
+export type Provider = {
+    /**
+     * The address of an OpenAI-compatible API, ending in `/v1`.
+     */
+    address: string,
+    /**
+     * The key it asks for, if it asks for one. It is used for requests and nothing else: it is never written
+     * to a file and never put in a message.
+     */
+    key?: string,
+    model: string,
+    /**
+     * Allow plain HTTP to an address on the reader's own network (a model on their computer). Without it only
+     * this phone itself may be spoken to without encryption.
+     */
+    localNetwork: boolean
+}
+
+/**
+ * Generated factory for {@link Provider} record objects.
+ */
+export const Provider = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Provider, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Provider>,
+    });
+})();
+
+const FfiConverterTypeProvider = (() => {
+    type TypeName = Provider;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                address: FfiConverterString.readFromCursor(c), 
+                key: FfiConverterOptionalString.readFromCursor(c), 
+                model: FfiConverterString.readFromCursor(c), 
+                localNetwork: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.address, c);
+            FfiConverterOptionalString.writeIntoCursor(value.key, c);
+            FfiConverterString.writeIntoCursor(value.model, c);
+            FfiConverterBool.writeIntoCursor(value.localNetwork, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.address) +
+             FfiConverterOptionalString.allocationSize(value.key) +
+             FfiConverterString.allocationSize(value.model) +
+             FfiConverterBool.allocationSize(value.localNetwork);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One translation to make.
+ */
+export type Plan = {
+    /**
+     * The PDF to translate, a plain file path.
+     */
+    source: string,
+    /**
+     * Where the translated PDF is written. It is replaced only by a complete file.
+     */
+    output: string,
+    /**
+     * Where the translations are kept, so that a translation that is stopped and started again asks for
+     * nothing twice.
+     */
+    kept: string,
+    /**
+     * Folders to look for the system's fonts in, the first with any in it being used.
+     */
+    fonts: Array<string>,
+    /**
+     * A folder with the app's own fonts (`sans.ttf`, `sans-bold.ttf`, `sans-italic.ttf`, `sans-bold-italic.ttf`,
+     * `serif.ttf`, `serif-italic.ttf`), used when the system has none the engine knows.
+     */
+    spareFonts?: string,
+    /**
+     * The language to translate into, as a tag such as `tr` or `pt-BR`.
+     */
+    to: string,
+    /**
+     * The book's title, which helps the model choose the right sense of a word.
+     */
+    title: string,
+    provider: Provider
+}
+
+/**
+ * Generated factory for {@link Plan} record objects.
+ */
+export const Plan = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Plan, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Plan>,
+    });
+})();
+
+const FfiConverterTypePlan = (() => {
+    type TypeName = Plan;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                source: FfiConverterString.readFromCursor(c), 
+                output: FfiConverterString.readFromCursor(c), 
+                kept: FfiConverterString.readFromCursor(c), 
+                fonts: FfiConverterSequenceString.readFromCursor(c), 
+                spareFonts: FfiConverterOptionalString.readFromCursor(c), 
+                to: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                provider: FfiConverterTypeProvider.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.source, c);
+            FfiConverterString.writeIntoCursor(value.output, c);
+            FfiConverterString.writeIntoCursor(value.kept, c);
+            FfiConverterSequenceString.writeIntoCursor(value.fonts, c);
+            FfiConverterOptionalString.writeIntoCursor(value.spareFonts, c);
+            FfiConverterString.writeIntoCursor(value.to, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterTypeProvider.writeIntoCursor(value.provider, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.source) +
+             FfiConverterString.allocationSize(value.output) +
+             FfiConverterString.allocationSize(value.kept) +
+             FfiConverterSequenceString.allocationSize(value.fonts) +
+             FfiConverterOptionalString.allocationSize(value.spareFonts) +
+             FfiConverterString.allocationSize(value.to) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterTypeProvider.allocationSize(value.provider);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * Where a translation stands.
+ */
+export enum Stage {
+    Running,
+    /**
+     * The provider asked to wait, or failed and is being asked again.
+     */
+    Waiting,
+    /**
+     * Every page was gone through.
+     */
+    Done,
+    /**
+     * Stopped by the reader. What was translated is kept.
+     */
+    Stopped,
+    /**
+     * It could not go on; [`Progress::problem`] says why. What was translated is kept.
+     */
+    Failed
+}
+
+const FfiConverterTypeStage = (() => {
+    type TypeName = Stage;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return Stage.Running;
+                case 2: return Stage.Waiting;
+                case 3: return Stage.Done;
+                case 4: return Stage.Stopped;
+                case 5: return Stage.Failed;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            switch (value) {
+                case Stage.Running: return c.writeI32(1);
+                case Stage.Waiting: return c.writeI32(2);
+                case Stage.Done: return c.writeI32(3);
+                case Stage.Stopped: return c.writeI32(4);
+                case Stage.Failed: return c.writeI32(5);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
+/**
+ * How far a translation has got.
+ */
+export type Progress = {
+    stage: Stage,
+    pages: number,
+    pagesDone: number,
+    /**
+     * Blocks written in the new language.
+     */
+    blocksTranslated: number,
+    /**
+     * Blocks left in the original: the translation did not fit, could not be written, or never came.
+     */
+    blocksLeft: number,
+    requests: number,
+    promptTokens: bigint,
+    completionTokens: bigint,
+    /**
+     * Seconds until the provider is asked again, while waiting.
+     */
+    waitSeconds: number,
+    /**
+     * The translated file exists, with the pages finished so far.
+     */
+    written: boolean,
+    problem?: string,
+    /**
+     * It stopped because the account has no credit left.
+     */
+    outOfCredit: boolean,
+    /**
+     * Why blocks were left in the original, the first hundred.
+     */
+    left: Array<LeftBlock>
+}
+
+/**
+ * Generated factory for {@link Progress} record objects.
+ */
+export const Progress = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Progress, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Progress>,
+    });
+})();
+
+const FfiConverterTypeProgress = (() => {
+    type TypeName = Progress;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                stage: FfiConverterTypeStage.readFromCursor(c), 
+                pages: FfiConverterUInt32.readFromCursor(c), 
+                pagesDone: FfiConverterUInt32.readFromCursor(c), 
+                blocksTranslated: FfiConverterUInt32.readFromCursor(c), 
+                blocksLeft: FfiConverterUInt32.readFromCursor(c), 
+                requests: FfiConverterUInt32.readFromCursor(c), 
+                promptTokens: FfiConverterUInt64.readFromCursor(c), 
+                completionTokens: FfiConverterUInt64.readFromCursor(c), 
+                waitSeconds: FfiConverterUInt32.readFromCursor(c), 
+                written: FfiConverterBool.readFromCursor(c), 
+                problem: FfiConverterOptionalString.readFromCursor(c), 
+                outOfCredit: FfiConverterBool.readFromCursor(c), 
+                left: FfiConverterSequenceTypeLeftBlock.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterTypeStage.writeIntoCursor(value.stage, c);
+            FfiConverterUInt32.writeIntoCursor(value.pages, c);
+            FfiConverterUInt32.writeIntoCursor(value.pagesDone, c);
+            FfiConverterUInt32.writeIntoCursor(value.blocksTranslated, c);
+            FfiConverterUInt32.writeIntoCursor(value.blocksLeft, c);
+            FfiConverterUInt32.writeIntoCursor(value.requests, c);
+            FfiConverterUInt64.writeIntoCursor(value.promptTokens, c);
+            FfiConverterUInt64.writeIntoCursor(value.completionTokens, c);
+            FfiConverterUInt32.writeIntoCursor(value.waitSeconds, c);
+            FfiConverterBool.writeIntoCursor(value.written, c);
+            FfiConverterOptionalString.writeIntoCursor(value.problem, c);
+            FfiConverterBool.writeIntoCursor(value.outOfCredit, c);
+            FfiConverterSequenceTypeLeftBlock.writeIntoCursor(value.left, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeStage.allocationSize(value.stage) +
+             FfiConverterUInt32.allocationSize(value.pages) +
+             FfiConverterUInt32.allocationSize(value.pagesDone) +
+             FfiConverterUInt32.allocationSize(value.blocksTranslated) +
+             FfiConverterUInt32.allocationSize(value.blocksLeft) +
+             FfiConverterUInt32.allocationSize(value.requests) +
+             FfiConverterUInt64.allocationSize(value.promptTokens) +
+             FfiConverterUInt64.allocationSize(value.completionTokens) +
+             FfiConverterUInt32.allocationSize(value.waitSeconds) +
+             FfiConverterBool.allocationSize(value.written) +
+             FfiConverterOptionalString.allocationSize(value.problem) +
+             FfiConverterBool.allocationSize(value.outOfCredit) +
+             FfiConverterSequenceTypeLeftBlock.allocationSize(value.left);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What became of asking a provider whether it is there and takes the key.
+ */
+export type Reached = {
+    ok: boolean,
+    /**
+     * In words: how many models it offers, or what went wrong.
+     */
+    message: string
+}
+
+/**
+ * Generated factory for {@link Reached} record objects.
+ */
+export const Reached = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Reached, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Reached>,
+    });
+})();
+
+const FfiConverterTypeReached = (() => {
+    type TypeName = Reached;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                ok: FfiConverterBool.readFromCursor(c), 
+                message: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterBool.writeIntoCursor(value.ok, c);
+            FfiConverterString.writeIntoCursor(value.message, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterBool.allocationSize(value.ok) +
+             FfiConverterString.allocationSize(value.message);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * The test provider that runs inside the app, and how to reach it.
+ */
+export type TestProvider = {
+    address: string,
+    key: string,
+    model: string
+}
+
+/**
+ * Generated factory for {@link TestProvider} record objects.
+ */
+export const TestProvider = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<TestProvider, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<TestProvider>,
+    });
+})();
+
+const FfiConverterTypeTestProvider = (() => {
+    type TypeName = TestProvider;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                address: FfiConverterString.readFromCursor(c), 
+                key: FfiConverterString.readFromCursor(c), 
+                model: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.address, c);
+            FfiConverterString.writeIntoCursor(value.key, c);
+            FfiConverterString.writeIntoCursor(value.model, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.address) +
+             FfiConverterString.allocationSize(value.key) +
+             FfiConverterString.allocationSize(value.model);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 
 // Error type: EngineError
 export enum EngineError_Tags {
     Open = "Open",
-    Page = "Page"
+    Page = "Page",
+    Refused = "Refused"
 }
 /**
  * Why the engine could not do what was asked. The message is meant for a developer, not for the reader.
@@ -389,6 +895,48 @@ Readonly<{page: number; message: string}> {
 
     }
 
+    type Refused__interface = {
+        tag: EngineError_Tags.Refused;
+        inner: 
+Readonly<{message: string}>
+    };
+    /**
+     * What was asked is not allowed or not complete; nothing was done.
+     */
+    class Refused_ extends UniffiError implements Refused__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "EngineError";
+        readonly tag = EngineError_Tags.Refused;
+        readonly inner: 
+Readonly<{message: string}>;
+        constructor(
+inner: {message: string }) {
+            super("EngineError", "Refused");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {message: string }): Refused_ {
+            return new Refused_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Refused_ {
+            return obj.tag === EngineError_Tags.Refused;
+        }
+        static hasInner(obj: any): obj is Refused_ {
+            return Refused_.instanceOf(obj);
+        }
+
+        static getInner(obj: Refused_): 
+Readonly<{message: string}> {
+            return obj.inner;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is EngineError {
         return obj[uniffiTypeNameSymbol] === "EngineError";
     }
@@ -396,7 +944,8 @@ Readonly<{page: number; message: string}> {
     return Object.freeze({
         instanceOf,
   Open: Open_, 
-  Page: Page_
+  Page: Page_, 
+  Refused: Refused_
     });
 
 })();
@@ -404,7 +953,7 @@ Readonly<{page: number; message: string}> {
  * Why the engine could not do what was asked. The message is meant for a developer, not for the reader.
  */
 export type EngineError = InstanceType<
-    typeof EngineError['Open' | 'Page']
+    typeof EngineError['Open' | 'Page' | 'Refused']
 >;
 
 // FfiConverter for enum EngineError
@@ -415,6 +964,7 @@ const FfiConverterTypeEngineError = (() => {
             switch (c.readI32()) {
                 case 1: return new EngineError.Open({message: FfiConverterString.readFromCursor(c) });
                 case 2: return new EngineError.Page({page: FfiConverterUInt32.readFromCursor(c), message: FfiConverterString.readFromCursor(c) });
+                case 3: return new EngineError.Refused({message: FfiConverterString.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -430,6 +980,12 @@ const FfiConverterTypeEngineError = (() => {
                     c.writeI32(2);
                     const inner = value.inner;
                     FfiConverterUInt32.writeIntoCursor(inner.page, c);
+                    FfiConverterString.writeIntoCursor(inner.message, c);
+                    return;
+                }
+                case EngineError_Tags.Refused: {
+                    c.writeI32(3);
+                    const inner = value.inner;
                     FfiConverterString.writeIntoCursor(inner.message, c);
                     return;
                 }
@@ -450,6 +1006,12 @@ const FfiConverterTypeEngineError = (() => {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterUInt32.allocationSize(inner.page);
+                    size += FfiConverterString.allocationSize(inner.message);
+                    return size;
+                }
+                case EngineError_Tags.Refused: {
+                    const inner = value.inner;
+                    let size = 4;
                     size += FfiConverterString.allocationSize(inner.message);
                     return size;
                 }
@@ -653,8 +1215,328 @@ const uniffiTypeBookObjectFactory: UniffiObjectFactory<BookLike> = (() => {
 }})();
 const FfiConverterTypeBook = new FfiConverterObject(uniffiTypeBookObjectFactory);
 
+/**
+ * A question to a provider that is still on its way, or answered. Asking takes a moment, so it happens on a
+ * thread of its own and the app looks for the answer.
+ */
+export interface ProbeLike {
+    
+/**
+ * The answer, once there is one.
+ */
+    answer(): Reached | undefined;
+}
+/**
+ * @deprecated Use `ProbeLike` instead.
+ */
+export type ProbeInterface = ProbeLike;
+
+
+/**
+ * A question to a provider that is still on its way, or answered. Asking takes a moment, so it happens on a
+ * thread of its own and the app looks for the answer.
+ */
+export class Probe extends UniffiAbstractObject implements ProbeLike {
+
+    readonly [uniffiTypeNameSymbol] = "Probe";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeProbeObjectFactory.bless(pointer);
+}
+
+    
+/**
+ * Ask `provider` for its models and whether it takes the key. Nothing is spent by asking.
+ */
+    static ask(provider: Provider): ProbeLike /*throws*/ {
+    return FfiConverterTypeProbe.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_constructor_probe_ask(
+        FfiConverterTypeProvider.lower(provider, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    
+/**
+ * The answer, once there is one.
+ */
+    answer(): Reached | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_probe_answer(
+                uniffiTypeProbeObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalTypeReached.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeProbeObjectFactory.pointer(this);
+            uniffiTypeProbeObjectFactory.freePointer(pointer);
+            uniffiTypeProbeObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is Probe {
+        return uniffiTypeProbeObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeProbeObjectFactory: UniffiObjectFactory<ProbeLike> = (() => {
+    
+    /// <reference lib="es2021" />
+    const registry = uniffiFinalizationRegistry<UniffiHandle>((heldValue: UniffiHandle) => {
+        uniffiTypeProbeObjectFactory.freePointer(heldValue);
+    });
+    
+    return {
+    create(pointer: UniffiHandle): ProbeLike {
+        const instance = Object.create(Probe.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "Probe";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        const ptr = {
+            p, // make sure this object doesn't get optimized away.
+            markDestroyed: () => undefined,
+        };
+        if (registry) {
+            registry.register(ptr, p, ptr);
+        }
+        return ptr;
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        if (registry) {
+            registry.unregister(ptr_);
+        }
+    },
+
+    pointer(obj_: ProbeLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: ProbeLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_clone_probe(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_free_probe(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is ProbeLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "Probe";
+    },
+}})();
+const FfiConverterTypeProbe = new FfiConverterObject(uniffiTypeProbeObjectFactory);
+
+/**
+ * A translation that is running, or has ended. It runs on a thread of its own; the app asks how far it is.
+ */
+export interface TranslationLike {
+    
+    progress(): Progress;
+/**
+ * Stop after the request that is under way. The pages finished so far are written and kept.
+ */
+    stop(): void;
+}
+/**
+ * @deprecated Use `TranslationLike` instead.
+ */
+export type TranslationInterface = TranslationLike;
+
+
+/**
+ * A translation that is running, or has ended. It runs on a thread of its own; the app asks how far it is.
+ */
+export class Translation extends UniffiAbstractObject implements TranslationLike {
+
+    readonly [uniffiTypeNameSymbol] = "Translation";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeTranslationObjectFactory.bless(pointer);
+}
+
+    
+/**
+ * Check the plan and start translating. Nothing is sent anywhere if the plan is refused.
+ */
+    static start(plan: Plan): TranslationLike /*throws*/ {
+    return FfiConverterTypeTranslation.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_constructor_translation_start(
+        FfiConverterTypePlan.lower(plan, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    
+    progress(): Progress {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_translation_progress(
+                uniffiTypeTranslationObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeProgress.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Stop after the request that is under way. The pages finished so far are written and kept.
+ */
+    stop(): void {uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_celsus_mobile_fn_method_translation_stop(
+                uniffiTypeTranslationObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeTranslationObjectFactory.pointer(this);
+            uniffiTypeTranslationObjectFactory.freePointer(pointer);
+            uniffiTypeTranslationObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is Translation {
+        return uniffiTypeTranslationObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeTranslationObjectFactory: UniffiObjectFactory<TranslationLike> = (() => {
+    
+    /// <reference lib="es2021" />
+    const registry = uniffiFinalizationRegistry<UniffiHandle>((heldValue: UniffiHandle) => {
+        uniffiTypeTranslationObjectFactory.freePointer(heldValue);
+    });
+    
+    return {
+    create(pointer: UniffiHandle): TranslationLike {
+        const instance = Object.create(Translation.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "Translation";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        const ptr = {
+            p, // make sure this object doesn't get optimized away.
+            markDestroyed: () => undefined,
+        };
+        if (registry) {
+            registry.register(ptr, p, ptr);
+        }
+        return ptr;
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        if (registry) {
+            registry.unregister(ptr_);
+        }
+    },
+
+    pointer(obj_: TranslationLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: TranslationLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_clone_translation(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_free_translation(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is TranslationLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "Translation";
+    },
+}})();
+const FfiConverterTypeTranslation = new FfiConverterObject(uniffiTypeTranslationObjectFactory);
+
 // FfiConverter for Array<BlockText>
 const FfiConverterSequenceTypeBlockText = new FfiConverterArray(FfiConverterTypeBlockText);
+
+// FfiConverter for Array<string>
+const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
+
+// FfiConverter for string | undefined
+const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
+
+// FfiConverter for Array<LeftBlock>
+const FfiConverterSequenceTypeLeftBlock = new FfiConverterArray(FfiConverterTypeLeftBlock);
+
+// FfiConverter for Reached | undefined
+const FfiConverterOptionalTypeReached = new FfiConverterOptional(FfiConverterTypeReached);
 
 
 /**
@@ -675,8 +1557,14 @@ function uniffiEnsureInitialized() {
     if (bindingsContractVersion !== scaffoldingContractVersion) {
         throw new UniffiInternalError.ContractVersionMismatch(scaffoldingContractVersion, bindingsContractVersion);
     }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_check_address() !== 13462) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_check_address");
+    }
     if (nativeModule().uniffi_celsus_mobile_checksum_func_engine_version() !== 50730) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_engine_version");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_test_provider() !== 7711) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_test_provider");
     }
     if (nativeModule().uniffi_celsus_mobile_checksum_constructor_book_open() !== 6454) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_book_open");
@@ -690,6 +1578,21 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_celsus_mobile_checksum_method_book_page_text() !== 60609) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_book_page_text");
     }
+    if (nativeModule().uniffi_celsus_mobile_checksum_constructor_probe_ask() !== 251) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_probe_ask");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_probe_answer() !== 37762) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_probe_answer");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_constructor_translation_start() !== 32412) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_translation_start");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_translation_progress() !== 51183) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_translation_progress");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_translation_stop() !== 15058) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_translation_stop");
+    }
 
     }
 
@@ -699,7 +1602,16 @@ export default Object.freeze({
     FfiConverterTypeBlockText,
     FfiConverterTypeBook,
     FfiConverterTypeEngineError,
+    FfiConverterTypeLeftBlock,
     FfiConverterTypePageSummary,
     FfiConverterTypePageText,
+    FfiConverterTypePlan,
+    FfiConverterTypeProbe,
+    FfiConverterTypeProgress,
+    FfiConverterTypeProvider,
+    FfiConverterTypeReached,
+    FfiConverterTypeStage,
+    FfiConverterTypeTestProvider,
+    FfiConverterTypeTranslation,
   }
 });

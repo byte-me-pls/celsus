@@ -1,64 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 
-import { colors, fonts } from '../theme';
+import { Probe, checkAddress } from '../engine';
+import { explain } from '../library';
 import { useNav } from '../nav';
-import { Cap, Card, Field, Primary, Radio, Row, Screen, Secondary, useNotBuilt } from '../ui';
+import { type Kind, type Own, kinds, providerOf, readOwn, removeOwn, saveOwn } from '../provider';
+import { colors, fonts } from '../theme';
+import { Cap, Card, Field, Primary, Radio, Row, Screen, Secondary, Sub, useNotBuilt } from '../ui';
 
-/** The one item in the phone's secure storage: the key and what goes with it, as JSON. */
-const ITEM = 'celsus.own-key';
-
-type Provider = 'hosted' | 'compatible' | 'home';
-
-type Stored = { provider: Provider; address: string; model: string; key: string };
-
-const providers: { value: Provider; name: string; note: string }[] = [
-  { value: 'hosted', name: 'Hosted provider', note: 'A service that gives free credit' },
-  { value: 'compatible', name: 'OpenAI-compatible address', note: 'Your own account, or a server at work' },
-  { value: 'home', name: 'A model on your home network', note: 'Ollama or LM Studio on your computer' },
-];
-
-async function read(): Promise<Stored | null> {
-  try {
-    const raw = await SecureStore.getItemAsync(ITEM);
-    if (!raw) return null;
-    const saved = JSON.parse(raw) as Partial<Stored>;
-    if (typeof saved.key !== 'string' || saved.key === '') return null;
-    return {
-      provider: providers.some((p) => p.value === saved.provider) ? (saved.provider as Provider) : 'hosted',
-      address: typeof saved.address === 'string' ? saved.address : '',
-      model: typeof saved.model === 'string' ? saved.model : '',
-      key: saved.key,
-    };
-  } catch {
-    // Unreadable storage is treated as no key: the reader can paste it again.
-    return null;
-  }
-}
-
-/** Whether the reader has put a key of their own in the phone's secure storage. */
-export async function hasOwnKey(): Promise<boolean> {
-  return (await read()) !== null;
-}
+/** How long a provider is given to answer the test, in milliseconds. */
+const TEST_WAIT = 40_000;
 
 /** Where the reader connects a model provider of their own. The key never leaves the secure storage. */
 export function Key() {
   const nav = useNav();
-  const { notice, say, tell } = useNotBuilt();
+  const { notice, tell } = useNotBuilt();
   const [loaded, setLoaded] = useState(false);
   // The last four characters of the stored key, or null when none is stored. The key itself is not kept
   // in the screen's state, so it cannot be shown again.
   const [ending, setEnding] = useState<string | null>(null);
-  const [provider, setProvider] = useState<Provider>('hosted');
+  const [provider, setProvider] = useState<Kind>('hosted');
   const [address, setAddress] = useState('');
   const [model, setModel] = useState('');
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [tested, setTested] = useState<{ ok: boolean; message: string } | null>(null);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     let alive = true;
-    void read().then((saved) => {
+    void readOwn().then((saved) => {
       if (!alive) return;
       if (saved) {
         setEnding(saved.key.slice(-4));
@@ -70,28 +42,45 @@ export function Key() {
     });
     return () => {
       alive = false;
+      if (timer.current) clearInterval(timer.current);
     };
   }, []);
 
-  const save = async () => {
+  /**
+   * What is on the screen as a provider to save or to test, with the address checked by the engine: it takes
+   * https, and plain http only for this phone or, for a model at home, the home network. Null, with the reason
+   * said, when something is missing or not allowed.
+   */
+  const entered = async (): Promise<Own | null> => {
     const fresh = typed.trim();
-    if (fresh === '' && ending === null) {
-      tell('Paste your key first.');
-      return;
+    // With the field left empty, the stored key is kept and only what stands beside it changes.
+    const key = fresh !== '' ? fresh : (await readOwn())?.key;
+    if (!key) {
+      if (ending !== null) setEnding(null);
+      tell(ending !== null ? 'The stored key could not be read. Paste it again.' : 'Paste your key first.');
+      return null;
     }
+    if (address.trim() === '' || model.trim() === '') {
+      tell(address.trim() === '' ? "Give the provider's address." : "Give the model's name.");
+      return null;
+    }
+    try {
+      const tidy = checkAddress(address, provider === 'home');
+      return { provider, address: tidy, model: model.trim(), key };
+    } catch (error) {
+      tell(`That address cannot be used: ${explain(error)}.`);
+      return null;
+    }
+  };
+
+  const save = async () => {
     setBusy(true);
     try {
-      // With the field left empty, the stored key is kept and only what stands beside it changes.
-      const key = fresh !== '' ? fresh : (await read())?.key;
-      if (!key) {
-        setEnding(null);
-        tell('The stored key could not be read. Paste it again.');
-        return;
-      }
-      const next: Stored = { provider, address: address.trim(), model: model.trim(), key };
-      await SecureStore.setItemAsync(ITEM, JSON.stringify(next));
+      const next = await entered();
+      if (!next) return;
+      await saveOwn(next);
       setTyped('');
-      setEnding(key.slice(-4));
+      setEnding(next.key.slice(-4));
       nav.back();
     } catch {
       tell('The key could not be stored on this phone.');
@@ -100,12 +89,38 @@ export function Key() {
     }
   };
 
+  /** Ask the provider whether it is there and takes the key. Nothing is spent and nothing is saved. */
+  const test = async () => {
+    if (testing) return;
+    const own = await entered();
+    if (!own) return;
+    setTested(null);
+    setTesting(true);
+    try {
+      const probe = Probe.ask(providerOf(own)) as Probe;
+      const started = Date.now();
+      timer.current = setInterval(() => {
+        const answer = probe.answer();
+        if (!answer && Date.now() - started < TEST_WAIT) return;
+        if (timer.current) clearInterval(timer.current);
+        timer.current = null;
+        probe.uniffiDestroy();
+        setTesting(false);
+        setTested(answer ?? { ok: false, message: 'No answer came in time.' });
+      }, 300);
+    } catch (error) {
+      setTesting(false);
+      setTested({ ok: false, message: explain(error) });
+    }
+  };
+
   const removeKey = async () => {
     setBusy(true);
     try {
-      await SecureStore.deleteItemAsync(ITEM);
+      await removeOwn();
       setEnding(null);
       setTyped('');
+      setTested(null);
       tell('The key was removed from this phone.');
     } catch {
       tell('The key could not be removed.');
@@ -120,7 +135,7 @@ export function Key() {
         title="Your own key"
         footer={
           <View style={styles.buttons}>
-            <Secondary label="Test connection" onPress={() => say('Testing the connection')} style={styles.button} />
+            <Secondary label={testing ? 'Testing…' : 'Test connection'} onPress={() => void test()} style={styles.button} />
             <Primary
               label={ending !== null && typed.trim() !== '' ? 'Replace' : 'Save'}
               onPress={() => void save()}
@@ -131,8 +146,9 @@ export function Key() {
         }
       >
         <Text style={styles.intro}>
-          Connect your own model provider and translations use none of your pages. The key is kept only in the secure
-          storage of this phone. Translating with it is not built yet.
+          Connect your own model provider and translations are made by it. The key is kept only in the secure storage
+          of this phone, and is sent to the address below and nowhere else. Without one, the test provider inside
+          the app is used, which translates nothing.
         </Text>
 
         {ending !== null && (
@@ -158,7 +174,7 @@ export function Key() {
         <Cap>Provider</Cap>
         <Card>
           <View accessibilityRole="radiogroup" accessibilityLabel="Provider">
-            {providers.map((p, i) => (
+            {kinds.map((p, i) => (
               <Pressable
                 key={p.value}
                 onPress={() => setProvider(p.value)}
@@ -176,12 +192,17 @@ export function Key() {
           <Field
             value={address}
             onChangeText={setAddress}
-            placeholder="The provider's address"
+            placeholder={provider === 'home' ? 'http://192.168.1.20:11434/v1' : 'https://api.openai.com/v1'}
             accessibilityLabel="Address"
             keyboardType="url"
             autoCapitalize="none"
             autoCorrect={false}
           />
+          <Sub style={styles.hint}>
+            {provider === 'home'
+              ? 'A model at home is reached without encryption. Use it only on a network you trust: anyone on it can read what is sent.'
+              : 'Must start with https://, so that the key and the text are encrypted on the way.'}
+          </Sub>
         </View>
         <View style={styles.labelled}>
           <Text style={styles.label}>Key</Text>
@@ -207,6 +228,11 @@ export function Key() {
             autoCorrect={false}
           />
         </View>
+        {tested && (
+          <Text accessibilityLiveRegion="polite" style={[styles.tested, { color: tested.ok ? colors.ink2 : '#ff9d8a' }]}>
+            {tested.message}
+          </Text>
+        )}
       </Screen>
       {notice}
     </>
@@ -225,6 +251,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: colors.soft,
   },
+  hint: { marginHorizontal: 2 },
+  tested: { marginHorizontal: 2, fontFamily: fonts.sans, fontSize: 14, lineHeight: 21 },
   buttons: { flexDirection: 'row', gap: 10 },
   button: { flex: 1 },
   save: { height: 50 },

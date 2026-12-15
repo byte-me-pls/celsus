@@ -8,10 +8,7 @@ import { Cap, Card, Primary, Row, Screen, Secondary, Sub, number, text, useNotBu
 
 const amber = '#fab219';
 
-/**
- * What the design's sample report says. It belongs to the sample translation alone: no real translation has
- * been made, so no real report exists.
- */
+/** What the design's sample report says. It belongs to the sample translation alone. */
 const sampleReport = {
   translated: 212,
   ocrPages: 2,
@@ -29,8 +26,8 @@ const sampleReport = {
 /** What a finished translation could not do, and what it changed to make the rest fit. */
 export function Report({ jobId }: { jobId: string }) {
   const nav = useNav();
-  const { jobs, books } = useStore();
-  const { notice, say } = useNotBuilt();
+  const { jobs, books, translate } = useStore();
+  const { notice, say, tell } = useNotBuilt();
   const job = jobs.find((j) => j.id === jobId);
 
   if (!job) {
@@ -50,6 +47,15 @@ export function Report({ jobId }: { jobId: string }) {
   const open = () => nav.push({ name: 'reader', bookId: job.bookId });
   // The written-out sample is the one with blocks left over; only that job has anything to report.
   const sample = job.sample && job.leftOriginal ? sampleReport : null;
+  const real = job.sample ? null : (job.report ?? null);
+  /** Ask again for what was left: everything translated before is kept, so only the rest is asked for. */
+  const retry = () => {
+    if (!book) {
+      tell('The book is no longer on the shelf.');
+      return;
+    }
+    void translate(book, job.language).then((started) => started && nav.back());
+  };
 
   return (
     <Screen
@@ -57,6 +63,7 @@ export function Report({ jobId }: { jobId: string }) {
       footer={
         <View style={styles.actions}>
           {sample && <Secondary label="Retry the rest" onPress={() => say('Retrying')} style={styles.action} />}
+          {real && real.left > 0 && <Secondary label="Retry the rest" onPress={retry} style={styles.action} />}
           <Primary label="Open document" onPress={open} style={[styles.action, { height: 50 }]} />
         </View>
       }
@@ -73,9 +80,47 @@ export function Report({ jobId }: { jobId: string }) {
             <Figure value={number(sample.ocrPages)} label="pages read by OCR" />
           </View>
         )}
+        {real && (
+          <View style={styles.figures}>
+            <Figure value={number(real.translated)} label="blocks translated" />
+            <Figure value={number(real.left)} label="left in original" color={real.left > 0 ? amber : colors.ink} />
+            <Figure value={number(real.requests)} label={real.requests === 1 ? 'request sent' : 'requests sent'} />
+          </View>
+        )}
       </Card>
 
-      {sample ? (
+      {real ? (
+        <>
+          {job.test && (
+            <Sub style={styles.aside}>
+              Made with the test provider inside the app, which gives the text back with accents on its vowels. It is
+              not a translation.
+            </Sub>
+          )}
+          {job.state === 'failed' && !!job.problem && <Sub style={[styles.aside, { color: amber }]}>{job.problem}</Sub>}
+          {real.blocks.length > 0 && (
+            <>
+              <Cap>Blocks left in the original</Cap>
+              <Card>
+                {real.blocks.map((block, i) => (
+                  <Row key={i} label={`Page ${number(block.page)}`} sub={block.why} first={i === 0} minHeight={60} />
+                ))}
+              </Card>
+            </>
+          )}
+          {real.left > real.blocks.length && (
+            <Sub style={styles.aside}>
+              {real.blocks.length > 0 ? 'The others' : 'These'} got no usable answer from the provider. Retry asks for
+              them again; what is translated already is kept.
+            </Sub>
+          )}
+          <Cap>What it took</Cap>
+          <Card>
+            <Row label="Text sent" end={`${number(real.promptTokens)} tokens`} first />
+            <Row label="Text received" end={`${number(real.completionTokens)} tokens`} />
+          </Card>
+        </>
+      ) : sample ? (
         <>
           <Sub style={styles.aside}>This is a sample report. It shows what a report will hold; no translation was made.</Sub>
           <Cap>Blocks left in the original</Cap>
@@ -96,8 +141,7 @@ export function Report({ jobId }: { jobId: string }) {
           <View style={styles.rule} />
           <Text style={text.lead}>No report for this translation.</Text>
           <Sub>
-            A report lists the blocks left in the original and what was changed to make the rest fit. Translating is not
-            built yet, so there is nothing to report.
+            A report lists the blocks left in the original and what the translation took. This one has none.
           </Sub>
         </>
       )}

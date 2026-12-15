@@ -275,14 +275,17 @@ function Open({ book }: { book: Book }) {
   const target = store.settings.target;
   const pages = Math.max(1, book.pages);
   const translation = book.translations.find((t) => t.language === target);
-  // Only the sample page has a translation to show, and only in English. A real book has none until
-  // translating is built.
-  const translated = !!book.sample && target === 'en' && !!translation && translation.progress > 0;
+  // The sample page has a translation written out, in English alone. A real book has one once the engine has
+  // written its file.
+  const translatedFile = book.sample ? undefined : translation?.file;
+  const translated = book.sample ? target === 'en' && !!translation && translation.progress > 0 : !!translatedFile;
 
   const [lang, setLang] = useState<Lang>(translated ? 'translation' : 'original');
   const [page, setPage] = useState(() => Math.min(pages, Math.max(1, book.page ?? 1)));
   const [pdf, setPdf] = useState<PdfBook | null>(null);
   const [openProblem, setOpenProblem] = useState<string | null>(null);
+  // Which file is open: the translation, or the book as it was written.
+  const showing = lang === 'translation' && translatedFile ? translatedFile : undefined;
   const [read, setRead] = useState<{ number: number; page?: Page; problem?: string } | null>(null);
 
   // Open the file once, and close it when the reader is left.
@@ -290,7 +293,7 @@ function Open({ book }: { book: Book }) {
     if (book.sample) return;
     let opened: PdfBook | null = null;
     try {
-      opened = openPdf(book);
+      opened = openPdf(book, showing);
       setPdf(opened);
       setOpenProblem(null);
     } catch (error) {
@@ -300,9 +303,10 @@ function Open({ book }: { book: Book }) {
       setPdf(null);
       opened?.uniffiDestroy();
     };
-    // The book object changes whenever its page is saved; the file does not.
+    // The book object changes whenever its page is saved; the file does not. A translation that is still
+    // growing is opened again as more of it is written.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book.id, book.file]);
+  }, [book.id, book.file, showing, showing ? translation?.progress : 0]);
 
   // One page at a time: the engine answers on this thread.
   useEffect(() => {
@@ -335,7 +339,7 @@ function Open({ book }: { book: Book }) {
 
   const translatedPages = translation ? Math.round((translation.progress / 100) * pages) : 0;
   const status =
-    book.sample && translation
+    translation && (book.sample || translatedFile)
       ? `${number(translatedPages)} ${translatedPages === 1 ? 'page' : 'pages'} translated${translation.progress < 100 ? ', more coming' : ''}`
       : 'Not translated yet';
 
@@ -472,7 +476,7 @@ function Open({ book }: { book: Book }) {
               accessibilityValue={{ min: 1, max: pages, now: page }}
             >
               {/* Grey: how far the translation has got. Ember: how far the reader has. */}
-              {book.sample && translation && <View style={[styles.trackPart, { width: `${translation.progress}%`, backgroundColor: colors.line2 }]} />}
+              {translation && (book.sample || translatedFile) && <View style={[styles.trackPart, { width: `${translation.progress}%`, backgroundColor: colors.line2 }]} />}
               <View style={[styles.trackPart, { width: `${(page / pages) * 100}%`, backgroundColor: colors.ember }]} />
             </View>
           </View>

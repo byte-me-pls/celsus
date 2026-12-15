@@ -8,7 +8,7 @@ import { useNav } from '../nav';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Card, Row, Screen, Sub, Toggle, text, useNotBuilt } from '../ui';
-import { hasOwnKey } from './Key';
+import { hasOwnKey } from '../provider';
 
 /** The engine is native code; if it cannot answer, the About text says so rather than breaking the tab. */
 function version(): string | null {
@@ -128,8 +128,8 @@ export function Account() {
               sits on the page.
             </Sub>
             <Sub>
-              Would be sent, once translating is built: only the text to translate. Nothing is sent today, because
-              translating is not built yet.
+              Sent when you translate with your own key: only the text to translate, to the address you gave. With
+              the test provider nothing leaves your phone.
             </Sub>
           </Section>
           <Section label="About and licences" open={open === 'about'} onToggle={() => setOpen(open === 'about' ? null : 'about')}>

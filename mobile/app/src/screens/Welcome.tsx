@@ -59,7 +59,10 @@ export function Welcome() {
               </View>
             ))}
             {/* The three lines above say what Celsus is for; this one says where this version stands. */}
-            <Sub>In this version you can add and read PDFs. Translating is not built yet.</Sub>
+            <Sub>
+              In this version you can add, read and translate PDFs. Without a key of your own, translating goes to a
+              test provider inside the app, which shows the page being rebuilt but translates nothing.
+            </Sub>
           </View>
         </View>
 

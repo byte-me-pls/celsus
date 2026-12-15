@@ -1,7 +1,22 @@
-import { type ReactNode, createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 
-import { type Book, addBook, explain, loadBooks, readJson, removeBook, saveBooks, writeJson } from './library';
+import { type Progress, Stage, Translation } from './engine';
+import { spareFonts, systemFonts } from './fonts';
+import {
+  type Book,
+  addBook,
+  explain,
+  loadBooks,
+  pathIn,
+  pathOf,
+  readJson,
+  removeBook,
+  saveBooks,
+  translationFiles,
+  writeJson,
+} from './library';
+import { chooseProvider } from './provider';
 import { type ReaderPrefs, defaultReaderPrefs } from './readerPrefs';
 import { type Job, sampleBooks, sampleJobs } from './sample';
 
@@ -25,8 +40,15 @@ const defaults: Settings = { welcomed: false, sample: true, target: 'en', sync: 
 type Store = {
   /** The reader's own books, then the sample ones while those are on. */
   books: Book[];
-  /** Translations running or done. Only sample ones exist until translating is built. */
+  /** Translations running, stopped or done: the reader's own, then the sample ones while those are on. */
   jobs: Job[];
+  /**
+   * Translate a book into a language, or go on with a translation that was stopped: what was translated
+   * before is kept and not asked for again. Resolves to whether it started; `problem` says why not.
+   */
+  translate: (book: Book, language: string) => Promise<boolean>;
+  /** Stop a running translation after the request that is under way. */
+  pause: (jobId: string) => void;
   settings: Settings;
   set: (patch: Partial<Settings>) => void;
   /** Ask for a PDF and put it on the shelf. Resolves to the book, or null if none was added. */
@@ -41,6 +63,50 @@ type Store = {
 
 const Context = createContext<Store | null>(null);
 
+/** How often a running translation is asked how far it is, in milliseconds. */
+const TICK = 600;
+
+/** A job as the engine's progress says it stands now. */
+function advanced(job: Job, now: Progress): Job {
+  const state: Job['state'] =
+    now.stage === Stage.Done ? 'done' : now.stage === Stage.Stopped ? 'paused' : now.stage === Stage.Failed ? 'failed' : 'running';
+  const next: Job = {
+    ...job,
+    page: now.pagesDone,
+    pages: now.pages || job.pages,
+    state,
+    waiting: now.stage === Stage.Waiting ? now.waitSeconds : undefined,
+    problem: undefined,
+  };
+  if (state === 'running') return next;
+  return {
+    ...next,
+    problem:
+      state === 'failed'
+        ? now.outOfCredit
+          ? 'The account has no credit left.'
+          : (now.problem ?? 'It could not go on.')
+        : undefined,
+    finishedAt: Date.now(),
+    leftOriginal: now.blocksLeft || undefined,
+    report: {
+      translated: now.blocksTranslated,
+      left: now.blocksLeft,
+      blocks: now.left.map((b) => ({ page: b.page, why: b.why })),
+      requests: now.requests,
+      promptTokens: Number(now.promptTokens),
+      completionTokens: Number(now.completionTokens),
+    },
+  };
+}
+
+/** The reader's own jobs as they were left. One that was running when the app closed is stopped now. */
+function loadJobs(): Job[] {
+  const saved = readJson<Job[]>('jobs.json', []);
+  if (!Array.isArray(saved)) return [];
+  return saved.map((job) => (job.state === 'running' ? { ...job, state: 'paused', waiting: undefined } : job));
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [own, setOwn] = useState<Book[]>(loadBooks);
   const [settings, setSettings] = useState<Settings>(() => {
@@ -49,6 +115,126 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
   const [problem, setProblem] = useState<string | null>(null);
   const adding = useRef(false);
+  const [ownJobs, setOwnJobs] = useState<Job[]>(loadJobs);
+  // The translations the engine is running, by job. They live outside the state: they are handles, not data.
+  const running = useRef(new Map<string, Translation>());
+  const starting = useRef(new Set<string>());
+  const [ticking, setTicking] = useState(false);
+
+  const changeJobs = useCallback((change: (jobs: Job[]) => Job[]) => {
+    setOwnJobs((now) => {
+      const next = change(now);
+      if (next !== now) writeJson('jobs.json', next);
+      return next;
+    });
+  }, []);
+
+  /** Keep with the book how far its translation into `language` has got, and the file once there is one. */
+  const noteTranslation = useCallback((bookId: string, language: string, progress: number, file?: string) => {
+    setOwn((now) => {
+      const book = now.find((b) => b.id === bookId);
+      if (!book) return now;
+      const was = book.translations.find((t) => t.language === language);
+      const entry = { language, progress, file: file ?? was?.file };
+      if (was && was.progress === entry.progress && was.file === entry.file) return now;
+      const translations = [...book.translations.filter((t) => t.language !== language), entry];
+      const next = now.map((b) => (b.id === bookId ? { ...b, translations } : b));
+      saveBooks(next);
+      return next;
+    });
+  }, []);
+
+  const translate = useCallback(
+    async (book: Book, language: string) => {
+      if (book.sample) {
+        setProblem('A sample book has no file behind it to translate.');
+        return false;
+      }
+      const id = `${book.id}.${language}`;
+      if (running.current.has(id) || starting.current.has(id)) return true;
+      starting.current.add(id);
+      setProblem(null);
+      try {
+        const [chosen, spare] = await Promise.all([chooseProvider(), spareFonts()]);
+        const files = translationFiles(book, language);
+        const handle = Translation.start({
+          source: pathOf(book),
+          output: pathIn(files.pdf),
+          kept: pathIn(files.kept),
+          fonts: systemFonts,
+          spareFonts: spare ?? undefined,
+          to: language,
+          title: book.title,
+          provider: chosen.provider,
+        });
+        running.current.set(id, handle as Translation);
+        const job: Job = {
+          id,
+          bookId: book.id,
+          title: book.title,
+          language,
+          page: 0,
+          pages: book.pages,
+          state: 'running',
+          test: chosen.test || undefined,
+        };
+        changeJobs((now) => [job, ...now.filter((j) => j.id !== id)]);
+        setTicking(true);
+        return true;
+      } catch (error) {
+        setProblem(`The translation could not start. ${explain(error)}`);
+        return false;
+      } finally {
+        starting.current.delete(id);
+      }
+    },
+    [changeJobs],
+  );
+
+  const pause = useCallback((jobId: string) => running.current.get(jobId)?.stop(), []);
+
+  // While anything is being translated, ask the engine how far it is.
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => {
+      const now = new Map<string, Progress>();
+      for (const [id, handle] of running.current) now.set(id, handle.progress());
+      changeJobs((was) => {
+        let changed = false;
+        const next = was.map((job) => {
+          const progress = now.get(job.id);
+          if (!progress) return job;
+          const moved = advanced(job, progress);
+          if (moved.state === 'running' && moved.page === job.page && moved.waiting === job.waiting && moved.pages === job.pages) {
+            return job;
+          }
+          changed = true;
+          return moved;
+        });
+        return changed ? next : was;
+      });
+      for (const [id, progress] of now) {
+        const [bookId, language] = [id.slice(0, id.lastIndexOf('.')), id.slice(id.lastIndexOf('.') + 1)];
+        const file = progress.written ? translationFiles({ id: bookId } as Book, language).pdf : undefined;
+        const percent = progress.pages > 0 ? Math.round((progress.pagesDone / progress.pages) * 100) : 0;
+        if (file || percent > 0) noteTranslation(bookId, language, percent, file);
+        if (progress.stage !== Stage.Running && progress.stage !== Stage.Waiting) {
+          running.current.get(id)?.uniffiDestroy();
+          running.current.delete(id);
+        }
+      }
+      if (running.current.size === 0) setTicking(false);
+    }, TICK);
+    return () => clearInterval(timer);
+  }, [ticking, changeJobs, noteTranslation]);
+
+  // Nothing is left running behind an app that is going away.
+  useEffect(() => {
+    const handles = running.current;
+    return () => {
+      for (const handle of handles.values()) handle.stop();
+    };
+  }, []);
 
   const set = useCallback((patch: Partial<Settings>) => {
     setSettings((now) => {
@@ -77,10 +263,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const remove = useCallback((book: Book) => {
-    if (book.sample) return;
-    setOwn((now) => removeBook(book, now));
-  }, []);
+  const remove = useCallback(
+    (book: Book) => {
+      if (book.sample) return;
+      // Its translations stop and go with it. The engine closes its files before they are deleted.
+      for (const [id, handle] of running.current) {
+        if (id.startsWith(`${book.id}.`)) {
+          handle.stop();
+          handle.uniffiDestroy();
+          running.current.delete(id);
+        }
+      }
+      changeJobs((now) => (now.some((j) => j.bookId === book.id) ? now.filter((j) => j.bookId !== book.id) : now));
+      // Read afresh, so that translations noted since the screen last drew are removed with it.
+      setOwn((now) => removeBook(now.find((b) => b.id === book.id) ?? book, now));
+    },
+    [changeJobs],
+  );
 
   const update = useCallback((id: string, patch: Partial<Book>) => {
     setOwn((now) => {
@@ -96,7 +295,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store = useMemo<Store>(
     () => ({
       books: settings.sample ? [...own, ...sampleBooks] : own,
-      jobs: settings.sample ? sampleJobs : [],
+      jobs: settings.sample ? [...ownJobs, ...sampleJobs] : ownJobs,
+      translate,
+      pause,
       settings,
       set,
       addPdf,
@@ -105,7 +306,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       problem,
       clearProblem,
     }),
-    [own, settings, set, addPdf, remove, update, problem, clearProblem],
+    [own, ownJobs, translate, pause, settings, set, addPdf, remove, update, problem, clearProblem],
   );
 
   return <Context.Provider value={store}>{children}</Context.Provider>;
