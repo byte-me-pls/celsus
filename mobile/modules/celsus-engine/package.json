@@ -1,0 +1,33 @@
+{
+  "name": "celsus-engine",
+  "version": "0.2611.11",
+  "description": "The Celsus engine for React Native: the Rust library, called from JavaScript",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byte-me-pls/celsus"
+  },
+  "main": "src/index.tsx",
+  "react-native": "src/index.tsx",
+  "files": [
+    "src",
+    "android",
+    "ios",
+    "*.podspec"
+  ],
+  "scripts": {
+    "build:android": "ubrn build jsi2 android --config ubrn.config.yaml --profile mobile --and-generate",
+    "build:ios": "ubrn build jsi2 ios --config ubrn.config.yaml --profile mobile --and-generate"
+  },
+  "devDependencies": {
+    "uniffi-bindgen-react-native": "0.31.0-8",
+    "@ubjs/react-native": "^0.31.0-8"
+  },
+  "peerDependencies": {
+    "@ubjs/react-native": "^0.31.0-8"
+  },
+  "dependencies": {
+    "@ubjs/core": "^0.31.0-8"
+  }
+}

@@ -1,0 +1,9 @@
+# How the Rust engine becomes a React Native module. See `mobile/README.md`.
+rust:
+  directory: ../../..
+  manifestPath: crates/celsus-mobile/Cargo.toml
+android:
+  apiLevel: 24
+jsi2:
+  androidTargets: [arm64-v8a, x86_64]
+  bundleIdPrefix: app.celsus

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/celsus-core", "crates/celsus-desktop", "crates/celsus-mcp", "crates/celsus-ocr", "crates/celsus-pdf", "crates/celsus-server", "crates/celsus-store"]
+members = ["crates/celsus-core", "crates/celsus-desktop", "crates/celsus-mcp", "crates/celsus-mobile", "crates/celsus-ocr", "crates/celsus-pdf", "crates/celsus-server", "crates/celsus-store"]
 
 [workspace.package]
 version = "0.2611.11"
@@ -31,3 +31,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.miniz_oxide]
 opt-level = 3
+
+# The engine as the phone app loads it. Its symbols stay: the bindings are generated from them, and the app's own
+# build strips the library when it packages it.
+[profile.mobile]
+inherits = "release"
+strip = "none"

@@ -1,0 +1,17 @@
+[package]
+name = "celsus-mobile"
+description = "The Celsus engine as the phone app calls it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+celsus-core.workspace = true
+celsus-pdf.workspace = true
+thiserror = "2"
+uniffi = "=0.31"

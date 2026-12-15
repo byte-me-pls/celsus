@@ -1,0 +1,5 @@
+node_modules/
+# The engine built for each phone: made by `npm run build:android` and `npm run build:ios`.
+android/src/main/jniLibs/
+android/build/
+ios/
