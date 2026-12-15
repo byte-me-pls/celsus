@@ -17,6 +17,7 @@ import {
   writeJson,
 } from './library';
 import { chooseProvider } from './provider';
+import { type Account, type Allowance, allowance as askAllowance, signOut as leaveService, signedIn } from './service';
 import { type ReaderPrefs, defaultReaderPrefs } from './readerPrefs';
 import { type Job, sampleBooks, sampleJobs } from './sample';
 
@@ -49,6 +50,13 @@ type Store = {
   translate: (book: Book, language: string) => Promise<boolean>;
   /** Stop a running translation after the request that is under way. */
   pause: (jobId: string) => void;
+  /** Who is signed in to Celsus's service; undefined until the phone's storage has answered. */
+  account: Account | null | undefined;
+  /** What the signed-in reader has left; null when not known. */
+  allowance: Allowance | null;
+  /** Ask again who is signed in and what they have left, as after signing in or a translation. */
+  refreshAccount: () => void;
+  signOut: () => Promise<void>;
   settings: Settings;
   set: (patch: Partial<Settings>) => void;
   /** Ask for a PDF and put it on the shelf. Resolves to the book, or null if none was added. */
@@ -65,6 +73,16 @@ const Context = createContext<Store | null>(null);
 
 /** How often a running translation is asked how far it is, in milliseconds. */
 const TICK = 600;
+
+/** What it means that the account has no credit left, for whoever translates. */
+const noCredit: Record<NonNullable<Job['via']>, string> = {
+  own: 'The account of your own key has no credit left.',
+  service: 'No pages left. Buy more under Plans, or wait for next month.',
+  test: 'The test provider said there is no credit left.',
+};
+
+/** Whether a translation by Celsus's service stopped because its sign-in token ran out, which a new one mends. */
+const tokenRanOut = (job: Job) => job.via === 'service' && job.state === 'failed' && /\b401\b/.test(job.problem ?? '');
 
 /** A job as the engine's progress says it stands now. */
 function advanced(job: Job, now: Progress): Job {
@@ -84,7 +102,7 @@ function advanced(job: Job, now: Progress): Job {
     problem:
       state === 'failed'
         ? now.outOfCredit
-          ? 'The account has no credit left.'
+          ? noCredit[job.via ?? 'own']
           : (now.problem ?? 'It could not go on.')
         : undefined,
     finishedAt: Date.now(),
@@ -119,7 +137,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // The translations the engine is running, by job. They live outside the state: they are handles, not data.
   const running = useRef(new Map<string, Translation>());
   const starting = useRef(new Set<string>());
+  // When each translation by Celsus's service was last started again for a new token, so that it is done once
+  // and not over and over.
+  const renewed = useRef(new Map<string, number>());
+  const translateRef = useRef<((book: Book, language: string) => Promise<boolean>) | null>(null);
   const [ticking, setTicking] = useState(false);
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
+  const [left, setLeft] = useState<Allowance | null>(null);
+
+  const refreshAccount = useCallback(() => {
+    void (async () => {
+      const who = await signedIn();
+      setAccount(who);
+      setLeft(who ? await askAllowance().catch(() => null) : null);
+      // The sign-in may have ended while it was being asked about.
+      if (who) setAccount(await signedIn());
+    })();
+  }, []);
+
+  useEffect(refreshAccount, [refreshAccount]);
+
+  const signOut = useCallback(async () => {
+    await leaveService();
+    setAccount(null);
+    setLeft(null);
+  }, []);
 
   const changeJobs = useCallback((change: (jobs: Job[]) => Job[]) => {
     setOwnJobs((now) => {
@@ -176,7 +218,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           page: 0,
           pages: book.pages,
           state: 'running',
-          test: chosen.test || undefined,
+          via: chosen.via,
         };
         changeJobs((now) => [job, ...now.filter((j) => j.id !== id)]);
         setTicking(true);
@@ -191,7 +233,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [changeJobs],
   );
 
+  translateRef.current = translate;
+
   const pause = useCallback((jobId: string) => running.current.get(jobId)?.stop(), []);
+
+  // A translation by Celsus's service outlives the hour its sign-in token is good for; when it stops for that,
+  // it goes on with a new one. What was translated is kept, so nothing is asked twice.
+  useEffect(() => {
+    for (const job of ownJobs) {
+      if (!tokenRanOut(job)) continue;
+      const last = renewed.current.get(job.id) ?? 0;
+      if (Date.now() - last < 5 * 60_000) continue;
+      renewed.current.set(job.id, Date.now());
+      const book = own.find((b) => b.id === job.bookId);
+      if (book) void translateRef.current?.(book, job.language);
+    }
+  }, [ownJobs, own]);
 
   // While anything is being translated, ask the engine how far it is.
   useEffect(() => {
@@ -223,10 +280,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           running.current.delete(id);
         }
       }
-      if (running.current.size === 0) setTicking(false);
+      if (running.current.size === 0) {
+        setTicking(false);
+        // What is left changed with what was translated.
+        refreshAccount();
+      }
     }, TICK);
     return () => clearInterval(timer);
-  }, [ticking, changeJobs, noteTranslation]);
+  }, [ticking, changeJobs, noteTranslation, refreshAccount]);
 
   // Nothing is left running behind an app that is going away.
   useEffect(() => {
@@ -298,6 +359,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       jobs: settings.sample ? [...ownJobs, ...sampleJobs] : ownJobs,
       translate,
       pause,
+      account,
+      allowance: left,
+      refreshAccount,
+      signOut,
       settings,
       set,
       addPdf,
@@ -306,7 +371,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       problem,
       clearProblem,
     }),
-    [own, ownJobs, translate, pause, settings, set, addPdf, remove, update, problem, clearProblem],
+    [own, ownJobs, translate, pause, account, left, refreshAccount, signOut, settings, set, addPdf, remove, update, problem, clearProblem],
   );
 
   return <Context.Provider value={store}>{children}</Context.Provider>;

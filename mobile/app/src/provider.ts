@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
 import { type Provider, testProvider } from './engine';
+import { MODEL, freshToken, translateAddress } from './service';
 
 /** The one item in the phone's secure storage: the key and what goes with it, as JSON. */
 const ITEM = 'celsus.own-key';
@@ -55,16 +56,23 @@ export function providerOf(own: Own): Provider {
   return { address: own.address, key: own.key, model: own.model, localNetwork: own.provider === 'home' };
 }
 
-/** Where translations are sent, and whether that is the test provider inside the app. */
-export type Chosen = { provider: Provider; test: boolean };
+/** Who translates: the reader's own provider, Celsus's service, or the test provider inside the app. */
+export type Via = 'own' | 'service' | 'test';
+
+/** Where translations are sent, and who that is. */
+export type Chosen = { provider: Provider; via: Via };
 
 /**
- * The reader's own provider if they stored one, else the test provider inside the app. The key is read here
- * and handed to the engine; it is kept nowhere else.
+ * The reader's own provider if they stored one, else Celsus's service if they are signed in, else the test
+ * provider inside the app. Keys and tokens are read here and handed to the engine; they are kept nowhere else.
  */
 export async function chooseProvider(): Promise<Chosen> {
   const own = await readOwn();
-  if (own) return { provider: providerOf(own), test: false };
+  if (own) return { provider: providerOf(own), via: 'own' };
+  const token = await freshToken();
+  if (token) {
+    return { provider: { address: translateAddress, key: token, model: MODEL, localNetwork: false }, via: 'service' };
+  }
   const test = testProvider();
-  return { provider: { address: test.address, key: test.key, model: test.model, localNetwork: false }, test: true };
+  return { provider: { address: test.address, key: test.key, model: test.model, localNetwork: false }, via: 'test' };
 }

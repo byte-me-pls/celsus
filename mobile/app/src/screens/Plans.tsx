@@ -1,7 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useNav } from '../nav';
+import { offered, pagesOf } from '../service';
+import { useStore } from '../store';
 import { colors, fonts } from '../theme';
-import { Screen, Sub, useNotBuilt } from '../ui';
+import { Screen, Sub, number, useNotBuilt } from '../ui';
 
 /** Stands where a price or a number of pages will go once one is decided. */
 const DASH = '—';
@@ -9,15 +12,32 @@ const DASH = '—';
 /** The plans a reader could take: free, the student subscription, or a pack of pages. */
 export function Plans() {
   const { notice, say } = useNotBuilt();
-  const buy = () => say('Buying a plan');
+  const nav = useNav();
+  const { account, allowance } = useStore();
+  const buy = () => say('Buying pages');
+  const left = allowance ? pagesOf(allowance.freeLeft + allowance.boughtLeft) : null;
+  const resets = allowance?.resetsOn
+    ? new Date(`${allowance.resetsOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+    : null;
 
   return (
     <Screen title="Page allowance">
       <View style={styles.allowance}>
-        <Text style={styles.allowanceValue} accessibilityLabel="Pages left: not known">
-          {DASH} pages
+        <Text style={styles.allowanceValue} accessibilityLabel={left === null ? 'Pages left: not known' : undefined}>
+          {left === null ? DASH : number(left)} pages
         </Text>
-        <Text style={styles.allowanceNote}>No plan yet</Text>
+        <Text style={styles.allowanceNote}>
+          {allowance
+            ? `${number(pagesOf(allowance.freeEachMonth))} free every month${resets ? `, back on ${resets}` : ''}`
+            : account
+              ? 'Could not be read just now'
+              : 'Sign in to get free pages every month'}
+        </Text>
+        {!account && offered && (
+          <Pressable onPress={() => nav.push({ name: 'signIn' })} accessibilityRole="button" style={styles.restore}>
+            <Text style={[styles.restoreText, { color: colors.ember }]}>Sign in</Text>
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.plan}>
@@ -25,7 +45,8 @@ export function Plans() {
           Free
         </Text>
         <Text style={styles.body}>
-          Reader, shelf and fit-to-phone layout. Some translated pages a month, unlimited with your own key.
+          Reader, shelf and fit-to-phone layout. 20 translated pages a month when signed in, unlimited with your own
+          key.
         </Text>
       </View>
 
@@ -42,7 +63,6 @@ export function Plans() {
           {[
             'Pages every month, no key to set up',
             'Library and reading position sync across devices',
-            'Unused pages roll over for a month',
           ].map((point) => (
             <View key={point} style={styles.point}>
               <Text style={styles.body}>•</Text>
@@ -69,10 +89,11 @@ export function Plans() {
         </View>
       </View>
 
-      <Sub style={styles.aside}>Prices are not set yet.</Sub>
+      <Sub style={styles.aside}>Prices are not set yet, and buying is not built.</Sub>
       <Sub style={styles.aside}>
-        Blocks left in the original because they did not fit, and blocks sent again, use no pages. Redrawing a cover is
-        counted separately.
+        A page is counted as about 1,800 characters of text to translate. A request the model does not answer, or
+        answers with too little room, uses nothing; an answer that cannot be used and is asked for again is counted
+        again.
       </Sub>
       <Pressable onPress={() => say('Restoring purchases')} accessibilityRole="button" style={styles.restore}>
         <Text style={styles.restoreText}>Restore purchases</Text>

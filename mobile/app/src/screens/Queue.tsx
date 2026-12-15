@@ -79,7 +79,7 @@ export function Queue() {
                       <Sub>
                         {languageName(job.language)} · page {number(job.page)} / {number(job.pages)}
                         {failed ? ' · stopped' : paused ? ' · paused' : job.waiting ? ` · waiting ${job.waiting}s` : ''}
-                        {job.test ? ' · test provider' : ''}
+                        {job.via === 'test' || job.test ? ' · test provider' : ''}
                       </Sub>
                       {failed && !!job.problem && <Sub style={{ color: amber }}>{job.problem}</Sub>}
                     </View>
@@ -118,7 +118,7 @@ export function Queue() {
                       languageName(job.language),
                       `${number(job.pages)} ${job.pages === 1 ? 'page' : 'pages'}`,
                       job.when ?? (job.finishedAt ? ago(job.finishedAt) : null),
-                      job.test ? 'test provider' : null,
+                      job.via === 'test' || job.test ? 'test provider' : null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}

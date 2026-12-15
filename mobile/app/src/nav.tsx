@@ -16,7 +16,8 @@ export type Route =
   | { name: 'report'; jobId: string }
   | { name: 'plans' }
   | { name: 'languages' }
-  | { name: 'key' };
+  | { name: 'key' }
+  | { name: 'signIn' };
 
 export type TabName = 'library' | 'translations' | 'account';
 

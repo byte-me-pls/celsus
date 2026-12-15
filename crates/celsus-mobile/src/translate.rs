@@ -671,6 +671,52 @@ mod tests {
         std::fs::remove_dir_all(desk).unwrap();
     }
 
+    /// A book translated through Celsus's own `translate` function, run on this computer with
+    /// `supabase/functions/translate/dev.ts`. Run with `CELSUS_SERVICE_URL` (ending in `/v1`) and
+    /// `CELSUS_SERVICE_TOKEN` set.
+    #[test]
+    fn a_book_is_translated_through_the_celsus_service() {
+        let (Ok(address), Ok(token)) = (
+            std::env::var("CELSUS_SERVICE_URL"),
+            std::env::var("CELSUS_SERVICE_TOKEN"),
+        ) else {
+            return;
+        };
+        let Some(fonts) = system_fonts() else { return };
+        let desk = desk("service");
+        let service = Provider {
+            address,
+            key: Some(token),
+            model: "celsus".into(),
+            local_network: false,
+        };
+        let probe = Probe::ask(service.clone()).unwrap();
+        let started = Instant::now();
+        let reached = loop {
+            if let Some(answer) = probe.answer() {
+                break answer;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(reached.ok, "{}", reached.message);
+        let plan = plan(&desk, &fonts, service);
+        let ended = finish(&Translation::start(plan.clone()).unwrap());
+        assert_eq!(
+            (ended.stage, ended.blocks_translated),
+            (Stage::Done, 1),
+            "{:?}",
+            ended.problem
+        );
+        let translated = Book::open(plan.output).unwrap();
+        assert!(
+            translated.page_text(1).unwrap().blocks[0]
+                .text
+                .starts_with("Á págé")
+        );
+        std::fs::remove_dir_all(desk).unwrap();
+    }
+
     #[test]
     fn a_refused_key_ends_the_translation_and_is_not_repeated_in_the_message() {
         let Some(fonts) = system_fonts() else { return };

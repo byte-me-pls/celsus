@@ -22,6 +22,7 @@ import { Reader } from './src/screens/Reader';
 import { ReaderSettings } from './src/screens/ReaderSettings';
 import { Report } from './src/screens/Report';
 import { Search } from './src/screens/Search';
+import { SignIn } from './src/screens/SignIn';
 import { Translate } from './src/screens/Translate';
 import { Welcome } from './src/screens/Welcome';
 import { StoreProvider, useStore } from './src/store';
@@ -57,6 +58,8 @@ function Shown({ route }: { route: Route }) {
       return <Languages />;
     case 'key':
       return <Key />;
+    case 'signIn':
+      return <SignIn />;
   }
 }
 

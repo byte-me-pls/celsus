@@ -100,7 +100,9 @@ export type Job = {
   /** Blocks the model did not answer properly, left in the original. */
   leftOriginal?: number;
   report?: JobReport;
-  /** Made with the test provider inside the app, which translates nothing. */
+  /** Who translates it: the reader's own provider, Celsus's service, or the test provider. */
+  via?: 'own' | 'service' | 'test';
+  /** Made with the test provider inside the app, which translates nothing. Kept by earlier versions. */
   test?: boolean;
   sample?: true;
 };

@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../nav';
+import { offered } from '../service';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Primary, Secondary, Sub, useNotBuilt } from '../ui';
@@ -60,8 +61,9 @@ export function Welcome() {
             ))}
             {/* The three lines above say what Celsus is for; this one says where this version stands. */}
             <Sub>
-              In this version you can add, read and translate PDFs. Without a key of your own, translating goes to a
-              test provider inside the app, which shows the page being rebuilt but translates nothing.
+              {offered
+                ? 'In this version you can add, read and translate PDFs. Sign in with your email to translate with Celsus, or use a key of your own.'
+                : 'In this version you can add, read and translate PDFs. Without a key of your own, translating goes to a test provider inside the app, which shows the page being rebuilt but translates nothing.'}
             </Sub>
           </View>
         </View>
@@ -69,6 +71,15 @@ export function Welcome() {
         <View style={styles.actions}>
           <Primary label="Continue with Apple" onPress={() => say('Signing in with Apple')} />
           <Secondary label="Continue with Google" onPress={() => say('Signing in with Google')} />
+          {offered && (
+            <Secondary
+              label="Continue with email"
+              onPress={() => {
+                store.set({ welcomed: true });
+                nav.replace({ name: 'signIn' });
+              }}
+            />
+          )}
           <Pressable
             onPress={() => leave(false)}
             accessibilityRole="button"

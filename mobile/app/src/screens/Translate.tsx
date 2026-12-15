@@ -6,6 +6,7 @@ import { languages } from '../languages';
 import { countCharacters } from '../library';
 import { useNav } from '../nav';
 import { hasOwnKey } from '../provider';
+import { pagesOf } from '../service';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Card, Primary, Radio, Screen, Secondary, Sub, number, text, useNotBuilt } from '../ui';
@@ -84,6 +85,11 @@ export function Translate({ bookId }: { bookId: string }) {
   const shown = codes.includes(target) ? codes : [target, ...codes.slice(0, 3)];
   const rows = shown.flatMap((code) => languages.filter((l) => l.code === code));
   const chosen = languages.find((l) => l.code === target);
+
+  // Who would translate it: the reader's own key, Celsus's service when signed in, or the test provider.
+  const via = own === null || store.account === undefined ? null : own ? 'own' : store.account ? 'service' : 'test';
+  const needed = book.characters !== undefined ? pagesOf(book.characters) : null;
+  const left = store.allowance ? pagesOf(store.allowance.freeLeft + store.allowance.boughtLeft) : null;
 
   const characters =
     book.characters !== undefined
@@ -166,16 +172,40 @@ export function Translate({ bookId }: { bookId: string }) {
 
       <View style={styles.uses}>
         <Text style={styles.usesLabel}>Translated by</Text>
-        <Text style={styles.usesValue}>{own === null ? '' : own ? 'Your own key' : 'Test provider'}</Text>
+        <Text style={styles.usesValue}>
+          {via === null ? '' : via === 'own' ? 'Your own key' : via === 'service' ? 'Celsus' : 'Test provider'}
+        </Text>
       </View>
-      {own === false && (
+      {via === 'service' && (
+        <>
+          <View style={styles.uses}>
+            <Text style={styles.usesLabel}>Pages this uses</Text>
+            <Text style={styles.usesValue}>{needed === null ? '' : `about ${number(needed)}`}</Text>
+          </View>
+          <View style={styles.uses}>
+            <Text style={styles.usesLabel}>Pages left</Text>
+            <Text style={styles.usesValue}>{left === null ? '' : `about ${number(left)}`}</Text>
+          </View>
+          {needed !== null && left !== null && needed > left && (
+            <Sub style={[styles.aside, { color: '#fab219' }]}>
+              That is more than you have left. The translation stops when they run out; what is translated by then is
+              kept.
+            </Sub>
+          )}
+          <Sub style={styles.aside}>
+            The PDF never leaves your phone. Only the text to translate is sent to Celsus, which passes it to the
+            model and keeps none of it. Pages already translated are not counted again.
+          </Sub>
+        </>
+      )}
+      {via === 'test' && (
         <Sub style={styles.aside}>
           The test provider runs inside this app and translates nothing: it gives the text back with accents on its
-          vowels, so you can see the page being rebuilt. Nothing leaves your phone. Add your own key for a real
-          translation.
+          vowels, so you can see the page being rebuilt. Nothing leaves your phone. Sign in, or add your own key,
+          for a real translation.
         </Sub>
       )}
-      {own === true && (
+      {via === 'own' && (
         <Sub style={styles.aside}>
           The PDF never leaves your phone. Only the text to translate is sent, to the address you gave, and the page
           is rebuilt here.

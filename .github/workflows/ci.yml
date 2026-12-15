@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The phone app's service: the allowance in the database, and the function translations go through.
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The allowance, on a throwaway PostgreSQL
+        run: POSTGRES_BIN=/usr/lib/postgresql/16/bin supabase/tests/run.sh
+      - name: The translate function
+        run: npx -y deno@2.9.9 test supabase/functions/translate/handler_test.ts
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

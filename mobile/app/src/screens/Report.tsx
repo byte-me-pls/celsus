@@ -91,7 +91,7 @@ export function Report({ jobId }: { jobId: string }) {
 
       {real ? (
         <>
-          {job.test && (
+          {(job.via === 'test' || job.test) && (
             <Sub style={styles.aside}>
               Made with the test provider inside the app, which gives the text back with accents on its vowels. It is
               not a translation.

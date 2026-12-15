@@ -7,8 +7,9 @@ import { languageName } from '../languages';
 import { useNav } from '../nav';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
-import { Card, Row, Screen, Sub, Toggle, text, useNotBuilt } from '../ui';
+import { Card, Row, Screen, Sub, Toggle, number, text, useNotBuilt } from '../ui';
 import { hasOwnKey } from '../provider';
+import { offered, pagesOf } from '../service';
 
 /** The engine is native code; if it cannot answer, the About text says so rather than breaking the tab. */
 function version(): string | null {
@@ -42,7 +43,7 @@ function Section({ label, open, onToggle, children }: { label: string; open: boo
 /** The Account tab: who is signed in (nobody yet), the plan, and the app's settings. */
 export function Account() {
   const nav = useNav();
-  const { settings, set } = useStore();
+  const { settings, set, account, allowance, signOut } = useStore();
   const { notice, say, tell } = useNotBuilt();
   const [ownKey, setOwnKey] = useState<boolean | null>(null);
   const [open, setOpen] = useState<'sent' | 'about' | null>(null);
@@ -65,27 +66,46 @@ export function Account() {
           <Row
             first
             minHeight={76}
-            label="Not signed in"
-            sub="Your books are kept on this phone."
+            label={account ? account.email : 'Not signed in'}
+            sub={
+              account
+                ? allowance
+                  ? `About ${number(pagesOf(allowance.freeLeft + allowance.boughtLeft))} pages left to translate`
+                  : 'Signed in to Celsus'
+                : 'Your books are kept on this phone.'
+            }
             left={
               <View style={styles.avatar}>
                 <Icon name="account" color={colors.ember} size={24} />
               </View>
             }
             right={
-              <Pressable
-                onPress={() => say('Signing in')}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}
-              >
-                <Text style={styles.signInText}>Sign in</Text>
-              </Pressable>
+              account === undefined ? undefined : (
+                <Pressable
+                  onPress={() => {
+                    if (account) void signOut().then(() => tell('Signed out on this phone.'));
+                    else if (offered) nav.push({ name: 'signIn' });
+                    else say('Signing in');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.signInText}>{account ? 'Sign out' : 'Sign in'}</Text>
+                </Pressable>
+              )
             }
           />
         </Card>
 
         <Card>
-          <Row first minHeight={64} label="Plans" sub="No plan yet" chevron onPress={() => nav.push({ name: 'plans' })} />
+          <Row
+            first
+            minHeight={64}
+            label="Plans"
+            sub={account ? 'Free: some pages every month' : 'No plan yet'}
+            chevron
+            onPress={() => nav.push({ name: 'plans' })}
+          />
         </Card>
 
         <Card>
@@ -128,8 +148,9 @@ export function Account() {
               sits on the page.
             </Sub>
             <Sub>
-              Sent when you translate with your own key: only the text to translate, to the address you gave. With
-              the test provider nothing leaves your phone.
+              Sent when you translate: only the text to translate. With your own key it goes to the address you gave;
+              signed in, to Celsus's service, which passes it to the model and keeps none of it. With the test
+              provider nothing leaves your phone.
             </Sub>
           </Section>
           <Section label="About and licences" open={open === 'about'} onToggle={() => setOpen(open === 'about' ? null : 'about')}>
