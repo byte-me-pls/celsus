@@ -87,7 +87,8 @@ libraries themselves (`android/src/main/jniLibs`) are not.
 
 The app is built for `arm64-v8a` only, 64-bit phones, which keeps it about half the size. To run it on the emulator, add
 `x86_64` to `buildArchs` in `app/app.json` for that build. The camera's barcode scanner is left out: the app reads
-no barcodes, and it took 5 MB.
+no barcodes, and it took 5 MB. For that `expo-camera` is built from source (`package.json`, `expo.autolinking`): the
+prebuilt one brings the scanner along whatever the setting says.
 
 ## Building for iOS
 
