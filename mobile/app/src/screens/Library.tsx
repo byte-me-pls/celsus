@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 
 import { Icon } from '../components/Icon';
+import { BAR_REACH } from '../components/TabBar';
 import { Spine, clothOf, sizeOf } from '../components/Spine';
 import { type Book, addBook, countCharacters, explain, loadBooks, removeBook, saveBooks } from '../library';
 import { colors, fonts } from '../theme';
@@ -30,7 +31,7 @@ function shelve(books: Book[], width: number): Book[][] {
 
 const number = (n: number) => n.toLocaleString('en-US');
 
-export function Library() {
+export function Library({ onSheet }: { onSheet: (open: boolean) => void }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [books, setBooks] = useState<Book[]>(loadBooks);
@@ -45,13 +46,14 @@ export function Library() {
 
   useEffect(() => {
     if (selected) setShown(selected);
+    onSheet(selected !== null);
     Animated.timing(slide, {
       toValue: selected ? 1 : 0,
       duration: 380,
       easing: Easing.bezier(0.2, 0.8, 0.2, 1),
       useNativeDriver: true,
     }).start();
-  }, [selected, slide]);
+  }, [selected, slide, onSheet]);
 
   // Count what there is to translate the first time a book is looked at, and remember it.
   useEffect(() => {
@@ -128,7 +130,7 @@ export function Library() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ paddingTop: 26, paddingBottom: SHEET + insets.bottom }}>
+        <ScrollView contentContainerStyle={{ paddingTop: 26, paddingBottom: Math.max(SHEET, BAR_REACH + 16) + insets.bottom }}>
           {shelves.map((shelf, row) => (
             <View key={shelf[0].id} style={styles.shelf}>
               <View style={styles.books}>
