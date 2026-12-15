@@ -85,7 +85,9 @@ npx expo run:android
 TypeScript under `modules/celsus-engine/src/generated` is committed, so the app typechecks without a Rust build; the
 libraries themselves (`android/src/main/jniLibs`) are not.
 
-The app is built for `arm64-v8a` and `x86_64` only: 64-bit phones and the emulator.
+The app is built for `arm64-v8a` only, 64-bit phones, which keeps it about half the size. To run it on the emulator, add
+`x86_64` to `buildArchs` in `app/app.json` for that build. The camera's barcode scanner is left out: the app reads
+no barcodes, and it took 5 MB.
 
 ## Building for iOS
 

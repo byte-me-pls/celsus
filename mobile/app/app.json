@@ -28,8 +28,7 @@
         {
           "android": {
             "buildArchs": [
-              "arm64-v8a",
-              "x86_64"
+              "arm64-v8a"
             ]
           }
         }
@@ -39,7 +38,8 @@
         {
           "cameraPermission": "Celsus uses the camera to photograph a page you want translated.",
           "microphonePermission": false,
-          "recordAudioAndroid": false
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       "expo-secure-store",
