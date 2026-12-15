@@ -13,11 +13,17 @@ The app needs a development build; Expo Go cannot load the engine.
 
 ## What it does today
 
-The library: add a PDF and it stands on the shelf as a spine with its title down it. The file is copied into the
-app's own folder, and the list of books is kept beside it in `library.json`. Tap a book and the engine counts what
-there is to translate in it; the count is kept, so it is made once. A book can be removed.
+Every screen of the design is there. Some of them have nothing behind them yet and say so when pressed.
 
-Reading and translating are not there yet.
+Working: the library and its shelves, folders of lecture notes, search by title, author and folder, adding and
+removing PDFs, reading a PDF's text (reflowed to the phone, or placed as on the page, without its pictures), the
+reading and language settings, keeping your own API key in the phone's secure storage, the camera's viewfinder.
+
+Not built: translating, signing in, plans and buying, syncing, searching inside books, drawing a page as an image,
+straightening and reading a photographed page.
+
+A made-up sample library (`app/src/sample.ts`) is switched on to begin with, so there is something to look at;
+Account switches it off.
 
 ## Building for Android
 
