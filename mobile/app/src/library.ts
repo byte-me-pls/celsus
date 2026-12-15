@@ -2,18 +2,33 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { EngineError, PdfBook } from './engine';
 
+/** How far a translation into one language has got. */
+export type Translation = { language: string; /** 0 to 100. */ progress: number };
+
 /** A PDF on the shelf. The file itself is kept in the app's own folder, under `books/`. */
 export type Book = {
   id: string;
   title: string;
-  /** The file's name inside `books/`. */
+  author?: string;
+  /** A book stands on the shelf by itself; a lecture note is kept in a folder with others. */
+  kind: 'book' | 'note';
+  /** For a note: the folder it is in, such as a course. */
+  folder?: string;
+  /** The language it was written in, as an English name, where known. */
+  language?: string;
+  /** The file's name inside `books/`. Empty for a sample book, which has no file. */
   file: string;
   pages: number;
   /** Characters the engine would send to be translated; counted the first time the book is looked at. */
   characters?: number;
+  translations: Translation[];
+  /** The page the reader was left on, 1 for the first. */
+  page?: number;
   /** Which of the cloths in the theme the spine wears. */
   cloth: number;
   addedAt: number;
+  /** One of the made-up books shown to look around the app; nothing about it is real. */
+  sample?: true;
 };
 
 const shelf = () => new File(Paths.document, 'library.json');
@@ -29,7 +44,9 @@ export function loadBooks(): Book[] {
   if (!file.exists) return [];
   try {
     const books = JSON.parse(file.textSync());
-    return Array.isArray(books) ? books : [];
+    if (!Array.isArray(books)) return [];
+    // Books saved before these fields existed.
+    return books.map((b) => ({ kind: 'book', translations: [], ...b }));
   } catch {
     return [];
   }
@@ -54,7 +71,16 @@ export function addBook(pickedUri: string, name: string, books: Book[]): Book {
   if (!dir.exists) dir.create({ intermediates: true });
   const file = new File(dir, `${id}.pdf`);
   new File(pickedUri).copySync(file);
-  const book: Book = { id, title: titleOf(name), file: `${id}.pdf`, pages: 0, cloth: books.length, addedAt: Date.now() };
+  const book: Book = {
+    id,
+    title: titleOf(name),
+    kind: 'book',
+    file: `${id}.pdf`,
+    pages: 0,
+    translations: [],
+    cloth: books.length,
+    addedAt: Date.now(),
+  };
   try {
     const pdf = PdfBook.open(pathOf(book));
     try {
@@ -76,6 +102,27 @@ export function removeBook(book: Book, books: Book[]): Book[] {
   const rest = books.filter((b) => b.id !== book.id);
   saveBooks(rest);
   return rest;
+}
+
+/** Open a book's PDF in the engine. The caller closes it with `uniffiDestroy()`. A sample book has none. */
+export function openPdf(book: Book): PdfBook {
+  if (book.sample) throw new Error('A sample book has no file to open.');
+  return PdfBook.open(pathOf(book)) as PdfBook;
+}
+
+/** Read a small JSON file kept beside the library, or `fallback` if it is missing or broken. */
+export function readJson<T>(name: string, fallback: T): T {
+  const file = new File(Paths.document, name);
+  if (!file.exists) return fallback;
+  try {
+    return JSON.parse(file.textSync()) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeJson(name: string, value: unknown): void {
+  new File(Paths.document, name).writeSync(JSON.stringify(value));
 }
 
 /**

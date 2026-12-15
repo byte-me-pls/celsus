@@ -19,6 +19,7 @@ export const fonts = {
   sans: 'DMSans_400Regular',
   medium: 'DMSans_500Medium',
   semibold: 'DMSans_600SemiBold',
+  serifItalic: 'InstrumentSerif_400Regular_Italic',
 } as const;
 
 /** Book cloths: the spine's colour and the colour of what is printed on it. */

@@ -32,7 +32,17 @@
             ]
           }
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Celsus uses the camera to photograph a page you want translated.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-font"
     ]
   }
 }

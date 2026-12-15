@@ -31,8 +31,37 @@ pub struct PageSummary {
     pub characters: u64,
 }
 
-/// A page number, and where to send what is on that page.
-type Request = (u32, mpsc::Sender<Result<PageSummary, EngineError>>);
+/// One block of text on a page: a paragraph, a heading, a formula.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct BlockText {
+    pub text: String,
+    /// Left as it is by a translation: a formula, code and the like.
+    pub protected: bool,
+    /// Where it stands on the page, in points from the top-left corner.
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub font_size: f32,
+    pub bold: bool,
+    pub italic: bool,
+    pub centered: bool,
+}
+
+/// The text of one page, block by block in reading order, and the page's size in points.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PageText {
+    pub number: u32,
+    pub width: f32,
+    pub height: f32,
+    pub blocks: Vec<BlockText>,
+}
+
+/// What can be asked about a page, and where to send the answer.
+enum Request {
+    Summary(u32, mpsc::Sender<Result<PageSummary, EngineError>>),
+    Text(u32, mpsc::Sender<Result<PageText, EngineError>>),
+}
 
 /// An open PDF.
 ///
@@ -64,8 +93,11 @@ impl Book {
                 Err(e) => return drop(opened.send(Err(open(&e)))),
             }
             // Ends when the `Book` is dropped and its sender with it.
-            for (number, answer) in requests {
-                let _ = answer.send(summarize(&doc, number));
+            for request in requests {
+                match request {
+                    Request::Summary(number, answer) => drop(answer.send(summarize(&doc, number))),
+                    Request::Text(number, answer) => drop(answer.send(read(&doc, number))),
+                }
             }
         });
         let pages = wait.recv().map_err(|_| gone())??;
@@ -85,7 +117,18 @@ impl Book {
         self.ask
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .send((number, answer))
+            .send(Request::Summary(number, answer))
+            .map_err(|_| gone())?;
+        wait.recv().map_err(|_| gone())?
+    }
+
+    /// The text of one page, to read it on the phone. `number` is 1 for the first page.
+    pub fn page_text(&self, number: u32) -> Result<PageText, EngineError> {
+        let (answer, wait) = mpsc::channel();
+        self.ask
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(Request::Text(number, answer))
             .map_err(|_| gone())?;
         wait.recv().map_err(|_| gone())?
     }
@@ -98,29 +141,65 @@ fn gone() -> EngineError {
     }
 }
 
-fn summarize(doc: &celsus_pdf::Document, number: u32) -> Result<PageSummary, EngineError> {
+/// Lay out page `number` of `doc`.
+fn extract(
+    doc: &celsus_pdf::Document,
+    number: u32,
+) -> Result<(celsus_pdf::Page, celsus_core::extract::ExtractedPage), EngineError> {
     let fail = |message: String| EngineError::Page {
         page: number,
         message,
     };
     let pages = doc.pages().map_err(|e| fail(e.to_string()))?;
+    let count = pages.len();
     let page = number
         .checked_sub(1)
-        .and_then(|i| pages.get(i as usize))
-        .ok_or_else(|| fail(format!("the document has {} pages", pages.len())))?;
+        .and_then(|i| pages.into_iter().nth(i as usize))
+        .ok_or_else(|| fail(format!("the document has {count} pages")))?;
     let extracted =
-        celsus_core::extract::extract_page(doc, page, number).map_err(|e| fail(e.to_string()))?;
+        celsus_core::extract::extract_page(doc, &page, number).map_err(|e| fail(e.to_string()))?;
+    Ok((page, extracted))
+}
+
+fn summarize(doc: &celsus_pdf::Document, number: u32) -> Result<PageSummary, EngineError> {
+    let (page, extracted) = extract(doc, number)?;
     let blocks = &extracted.layout.blocks;
     Ok(PageSummary {
         number,
         blocks: blocks.iter().filter(|b| !b.protected).count() as u32,
         protected_blocks: blocks.iter().filter(|b| b.protected).count() as u32,
-        pictures: celsus_pdf::image::page_images(doc, page).len() as u32,
+        pictures: celsus_pdf::image::page_images(doc, &page).len() as u32,
         characters: blocks
             .iter()
             .filter(|b| !b.protected)
             .map(|b| b.plain().chars().count() as u64)
             .sum(),
+    })
+}
+
+fn read(doc: &celsus_pdf::Document, number: u32) -> Result<PageText, EngineError> {
+    let (_, extracted) = extract(doc, number)?;
+    let layout = extracted.layout;
+    Ok(PageText {
+        number,
+        width: layout.width,
+        height: layout.height,
+        blocks: layout
+            .blocks
+            .iter()
+            .map(|b| BlockText {
+                text: b.plain(),
+                protected: b.protected,
+                left: b.rect.x0,
+                top: b.rect.y0,
+                right: b.rect.x1,
+                bottom: b.rect.y1,
+                font_size: b.style.font_size,
+                bold: b.style.bold,
+                italic: b.style.italic,
+                centered: b.align == celsus_core::layout::Align::Center,
+            })
+            .collect(),
     })
 }
 
@@ -184,6 +263,14 @@ mod tests {
         let page = book.page_summary(1).unwrap();
         assert_eq!((page.number, page.blocks, page.protected_blocks), (1, 1, 0));
         assert_eq!(page.characters, 43);
+        let text = book.page_text(1).unwrap();
+        assert_eq!((text.width, text.height), (612.0, 792.0));
+        assert_eq!(text.blocks.len(), 1);
+        assert_eq!(
+            text.blocks[0].text,
+            "A page of the book that is to be translated"
+        );
+        assert!(text.blocks[0].left >= 72.0 && text.blocks[0].top < 100.0);
         for outside in [0, 2] {
             assert!(matches!(
                 book.page_summary(outside),

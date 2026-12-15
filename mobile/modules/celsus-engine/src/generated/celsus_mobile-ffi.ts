@@ -292,6 +292,11 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_celsus_mobile_fn_method_book_page_text": {
+      args: [FfiType.Handle, FfiType.UInt32],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "ffi_celsus_mobile_uniffi_contract_version": {
       args: [],
       ret: FfiType.UInt32,
@@ -313,6 +318,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_celsus_mobile_checksum_method_book_page_summary": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_book_page_text": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -397,11 +407,13 @@ interface NativeModuleInterface {
     uniffi_celsus_mobile_fn_constructor_book_open(path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_method_book_page_count(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_celsus_mobile_fn_method_book_page_summary(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_celsus_mobile_fn_method_book_page_text(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ffi_celsus_mobile_uniffi_contract_version(): number;
     uniffi_celsus_mobile_checksum_func_engine_version(): number;
     uniffi_celsus_mobile_checksum_constructor_book_open(): number;
     uniffi_celsus_mobile_checksum_method_book_page_count(): number;
     uniffi_celsus_mobile_checksum_method_book_page_summary(): number;
+    uniffi_celsus_mobile_checksum_method_book_page_text(): number;
     // Codegen call sites use these via `nativeModule().rustbuffer_alloc(...)`
     // and `nativeModule().rustbuffer_free(...)`. The runtime's registered
     // module exposes them as method properties.

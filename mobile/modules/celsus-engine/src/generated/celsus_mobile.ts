@@ -6,7 +6,7 @@
 import nativeModule from "./celsus_mobile-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct, uniffiFinalizationRegistry,
 } from "./celsus_mobile-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterObject, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterBool, FfiConverterFloat32, FfiConverterObject, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -36,6 +36,142 @@ export function engineVersion(): string {
         nativeModule().rustbuffer_free(__rb);
     }
     }
+
+// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
+// TextDecoder. For single-string decode (bytesToString), we polyfill via the
+// C++ string_from_buffer helper using a duck-typed object matching the
+// standard TextDecoder.decode signature. Once Hermes ships a real
+// TextDecoder, the `typeof` check will pick it up automatically.
+//
+// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
+// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
+// slower on getStringArray benchmarks than a direct (buf, offset, length)
+// call, due to the per-read view allocation and extra property lookups in
+// string_from_buffer.
+const stringConverter = (() => {
+    const encoder = new TextEncoder();
+    const decoder: { decode(input: UniffiByteArray): string } =
+        typeof TextDecoder !== "undefined"
+            ? new TextDecoder()
+            : {
+                  decode: (bytes: UniffiByteArray) =>
+                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
+                          bytes,
+                          undefined as any,
+                      ) as string,
+              };
+    return {
+        // Single-string lower() uses the C++ helper — TextEncoder.encode
+        // measured ~43% slower on takeString benchmarks.
+        stringToBytes: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
+        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
+        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
+        // Matters for N-element arrays.
+        stringByteLength: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
+        // Encode directly into the RustBuffer backing store via
+        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
+        // the old C++ write_string_into_buffer helper.
+        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
+            const view = new Uint8Array(
+                buf.arrayBuffer,
+                offset,
+                buf.arrayBuffer.byteLength - offset,
+            );
+            return encoder.encodeInto(s, view).written;
+        },
+        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
+        // the double property-lookup in string_from_buffer.
+        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
+    };
+})();
+const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * One block of text on a page: a paragraph, a heading, a formula.
+ */
+export type BlockText = {
+    text: string,
+    /**
+     * Left as it is by a translation: a formula, code and the like.
+     */
+    protected: boolean,
+    /**
+     * Where it stands on the page, in points from the top-left corner.
+     */
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    fontSize: number,
+    bold: boolean,
+    italic: boolean,
+    centered: boolean
+}
+
+/**
+ * Generated factory for {@link BlockText} record objects.
+ */
+export const BlockText = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<BlockText, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<BlockText>,
+    });
+})();
+
+const FfiConverterTypeBlockText = (() => {
+    type TypeName = BlockText;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                text: FfiConverterString.readFromCursor(c), 
+                protected: FfiConverterBool.readFromCursor(c), 
+                left: FfiConverterFloat32.readFromCursor(c), 
+                top: FfiConverterFloat32.readFromCursor(c), 
+                right: FfiConverterFloat32.readFromCursor(c), 
+                bottom: FfiConverterFloat32.readFromCursor(c), 
+                fontSize: FfiConverterFloat32.readFromCursor(c), 
+                bold: FfiConverterBool.readFromCursor(c), 
+                italic: FfiConverterBool.readFromCursor(c), 
+                centered: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.text, c);
+            FfiConverterBool.writeIntoCursor(value.protected, c);
+            FfiConverterFloat32.writeIntoCursor(value.left, c);
+            FfiConverterFloat32.writeIntoCursor(value.top, c);
+            FfiConverterFloat32.writeIntoCursor(value.right, c);
+            FfiConverterFloat32.writeIntoCursor(value.bottom, c);
+            FfiConverterFloat32.writeIntoCursor(value.fontSize, c);
+            FfiConverterBool.writeIntoCursor(value.bold, c);
+            FfiConverterBool.writeIntoCursor(value.italic, c);
+            FfiConverterBool.writeIntoCursor(value.centered, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.text) +
+             FfiConverterBool.allocationSize(value.protected) +
+             FfiConverterFloat32.allocationSize(value.left) +
+             FfiConverterFloat32.allocationSize(value.top) +
+             FfiConverterFloat32.allocationSize(value.right) +
+             FfiConverterFloat32.allocationSize(value.bottom) +
+             FfiConverterFloat32.allocationSize(value.fontSize) +
+             FfiConverterBool.allocationSize(value.bold) +
+             FfiConverterBool.allocationSize(value.italic) +
+             FfiConverterBool.allocationSize(value.centered);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 /**
  * What one page holds, as far as translating it goes.
@@ -110,57 +246,59 @@ const FfiConverterTypePageSummary = (() => {
     return new FFIConverter();
 })();
 
-// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
-// TextDecoder. For single-string decode (bytesToString), we polyfill via the
-// C++ string_from_buffer helper using a duck-typed object matching the
-// standard TextDecoder.decode signature. Once Hermes ships a real
-// TextDecoder, the `typeof` check will pick it up automatically.
-//
-// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
-// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
-// slower on getStringArray benchmarks than a direct (buf, offset, length)
-// call, due to the per-read view allocation and extra property lookups in
-// string_from_buffer.
-const stringConverter = (() => {
-    const encoder = new TextEncoder();
-    const decoder: { decode(input: UniffiByteArray): string } =
-        typeof TextDecoder !== "undefined"
-            ? new TextDecoder()
-            : {
-                  decode: (bytes: UniffiByteArray) =>
-                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
-                          bytes,
-                          undefined as any,
-                      ) as string,
-              };
-    return {
-        // Single-string lower() uses the C++ helper — TextEncoder.encode
-        // measured ~43% slower on takeString benchmarks.
-        stringToBytes: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
-        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
-        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
-        // Matters for N-element arrays.
-        stringByteLength: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
-        // Encode directly into the RustBuffer backing store via
-        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
-        // the old C++ write_string_into_buffer helper.
-        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
-            const view = new Uint8Array(
-                buf.arrayBuffer,
-                offset,
-                buf.arrayBuffer.byteLength - offset,
-            );
-            return encoder.encodeInto(s, view).written;
-        },
-        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
-        // the double property-lookup in string_from_buffer.
-        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
-    };
+/**
+ * The text of one page, block by block in reading order, and the page's size in points.
+ */
+export type PageText = {
+    number: number,
+    width: number,
+    height: number,
+    blocks: Array<BlockText>
+}
+
+/**
+ * Generated factory for {@link PageText} record objects.
+ */
+export const PageText = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PageText, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PageText>,
+    });
 })();
-const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+const FfiConverterTypePageText = (() => {
+    type TypeName = PageText;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                number: FfiConverterUInt32.readFromCursor(c), 
+                width: FfiConverterFloat32.readFromCursor(c), 
+                height: FfiConverterFloat32.readFromCursor(c), 
+                blocks: FfiConverterSequenceTypeBlockText.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.number, c);
+            FfiConverterFloat32.writeIntoCursor(value.width, c);
+            FfiConverterFloat32.writeIntoCursor(value.height, c);
+            FfiConverterSequenceTypeBlockText.writeIntoCursor(value.blocks, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.number) +
+             FfiConverterFloat32.allocationSize(value.width) +
+             FfiConverterFloat32.allocationSize(value.height) +
+             FfiConverterSequenceTypeBlockText.allocationSize(value.blocks);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 
 // Error type: EngineError
@@ -335,6 +473,10 @@ export interface BookLike {
  * Lay out one page and count what is on it. `number` is 1 for the first page.
  */
     pageSummary(number: number) /*throws*/: PageSummary;
+/**
+ * The text of one page, to read it on the phone. `number` is 1 for the first page.
+ */
+    pageText(number: number) /*throws*/: PageText;
 }
 /**
  * @deprecated Use `BookLike` instead.
@@ -405,6 +547,27 @@ private constructor(pointer: UniffiHandle) {
     );
     try {
         return FfiConverterTypePageSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The text of one page, to read it on the phone. `number` is 1 for the first page.
+ */
+    pageText(number: number): PageText /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_book_page_text(
+                uniffiTypeBookObjectFactory.clonePointer(this),
+        FfiConverterUInt32.lower(number, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePageText.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -490,6 +653,9 @@ const uniffiTypeBookObjectFactory: UniffiObjectFactory<BookLike> = (() => {
 }})();
 const FfiConverterTypeBook = new FfiConverterObject(uniffiTypeBookObjectFactory);
 
+// FfiConverter for Array<BlockText>
+const FfiConverterSequenceTypeBlockText = new FfiConverterArray(FfiConverterTypeBlockText);
+
 
 /**
  * This should be called before anything else.
@@ -521,14 +687,19 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_celsus_mobile_checksum_method_book_page_summary() !== 37786) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_book_page_summary");
     }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_book_page_text() !== 60609) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_book_page_text");
+    }
 
     }
 
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeBlockText,
     FfiConverterTypeBook,
     FfiConverterTypeEngineError,
     FfiConverterTypePageSummary,
+    FfiConverterTypePageText,
   }
 });

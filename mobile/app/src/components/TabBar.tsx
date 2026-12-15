@@ -2,26 +2,25 @@ import { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { type TabName, useNav } from '../nav';
+import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Icon, type IconName } from './Icon';
 
-export type Tab = 'library' | 'translations' | 'account' | 'camera';
-
-const tabs: { tab: Tab; label: string; icon: IconName }[] = [
+const tabs: { tab: TabName; label: string; icon: IconName }[] = [
   { tab: 'library', label: 'Library', icon: 'library' },
   { tab: 'translations', label: 'Translations', icon: 'translations' },
   { tab: 'account', label: 'Account', icon: 'account' },
 ];
 
-/** How far the bar reaches up from the bottom of the screen, for screens to leave room under their content. */
-export const BAR_REACH = 64 + 16;
-
-type Props = { current: Tab; onChange: (tab: Tab) => void; hidden: boolean };
-
-/** The floating bar: where you are, and the camera beside it. */
-export function TabBar({ current, onChange, hidden }: Props) {
+/** The floating bar: where you are, and the camera beside it. Shown on the three tabs' own screens. */
+export function TabBar() {
   const insets = useSafeAreaInsets();
-  const away = useRef(new Animated.Value(0)).current;
+  const nav = useNav();
+  const { jobs } = useStore();
+  const running = jobs.filter((job) => job.state === 'running').length;
+  const hidden = nav.deep || nav.barHidden;
+  const away = useRef(new Animated.Value(hidden ? 1 : 0)).current;
   useEffect(() => {
     Animated.timing(away, { toValue: hidden ? 1 : 0, duration: 220, useNativeDriver: true }).start();
   }, [hidden, away]);
@@ -32,34 +31,40 @@ export function TabBar({ current, onChange, hidden }: Props) {
       accessibilityRole="tablist"
       style={[
         styles.bar,
-        { bottom: Math.max(insets.bottom, 10) + 6 },
+        { bottom: Math.max(insets.bottom, 10) + 16 },
         { opacity: away.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
         { transform: [{ translateY: away.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }) }] },
       ]}
     >
       <View style={styles.capsule}>
         {tabs.map(({ tab, label, icon }) => {
-          const on = tab === current;
+          const on = tab === nav.tab;
+          const badge = tab === 'translations' && !on && running > 0;
           return (
             <Pressable
               key={tab}
-              onPress={() => onChange(tab)}
+              onPress={() => nav.go(tab)}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={badge ? `${label}, ${running} in progress` : label}
               accessibilityState={{ selected: on }}
               style={[styles.tab, on ? styles.tabOn : styles.tabOff]}
             >
               <Icon name={icon} color={on ? colors.ember : colors.ink2} size={on ? 20 : 22} weight={on ? 1.8 : 1.7} />
               {on && <Text style={styles.label}>{label}</Text>}
+              {badge && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{running}</Text>
+                </View>
+              )}
             </Pressable>
           );
         })}
       </View>
       <Pressable
-        onPress={() => onChange('camera')}
+        onPress={() => nav.push({ name: 'camera' })}
         accessibilityRole="button"
         accessibilityLabel="Capture a page"
-        style={[styles.camera, current === 'camera' && styles.cameraOn]}
+        style={styles.camera}
       >
         <Icon name="camera" color={colors.onEmber} size={24} />
       </Pressable>
@@ -86,5 +91,6 @@ const styles = StyleSheet.create({
   tabOff: { width: 64 },
   label: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink },
   camera: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.ember, alignItems: 'center', justifyContent: 'center' },
-  cameraOn: { borderWidth: 2, borderColor: colors.ink },
+  badge: { position: 'absolute', left: 36, top: 6, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, backgroundColor: colors.ember, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { fontFamily: fonts.semibold, fontSize: 10, lineHeight: 14, color: colors.onEmber },
 });
