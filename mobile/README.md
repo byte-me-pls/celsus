@@ -18,12 +18,13 @@ Every screen of the design is there. Some of them have nothing behind them yet a
 Working: the library and its shelves, folders of lecture notes, search by title, author and folder, adding and
 removing PDFs, reading a PDF's text (reflowed to the phone, or placed as on the page, without its pictures),
 translating a PDF and reading the translation, stopping a translation and going on with it, the report of what a
-translation left in the original, the reading and language settings, keeping your own API key in the phone's secure
-storage and testing the connection, the camera's viewfinder.
+translation left in the original, signing in with a code sent by email and translating with Celsus's own service
+(20 pages free a month), the reading and language settings, keeping your own API key in the phone's secure storage
+and testing the connection, the camera's viewfinder.
 
-Not built: signing in, plans and buying, syncing, searching inside books, drawing a page as an image, reading scanned
-pages, straightening and reading a photographed page. A translation runs while the app is open; the phone may stop
-it when the app is in the background, and it is then listed as paused.
+Not built: signing in with Apple or Google, buying pages, syncing, searching inside books, drawing a page as an
+image, reading scanned pages, straightening and reading a photographed page. A translation runs while the app is
+open; the phone may stop it when the app is in the background, and it is then listed as paused.
 
 ## Translating
 
@@ -31,10 +32,22 @@ The engine does it all (`crates/celsus-mobile/src/translate.rs`): it reads the P
 OpenAI-compatible provider, and writes the translated PDF beside the original in the app's own folder. What it is
 given is kept in a file next to the book, so a translation that stops and starts again asks for nothing twice.
 
-Who is asked:
+Who is asked, in this order:
 
 - **Your own key** (Account, Your own key), if one is stored. The key is kept in the phone's secure storage, handed to
   the engine when a translation starts, and never written to a file or put in a message.
+- **Celsus's service**, when signed in (`../supabase`). The engine sends the text to the `translate` function with
+  the reader's access token; the function passes it to the model Celsus pays for and takes the characters from the
+  reader's allowance. The app is pointed at a Supabase project at build time:
+
+  ```sh
+  # mobile/app/.env, not committed
+  EXPO_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
+  EXPO_PUBLIC_SUPABASE_ANON_KEY=<the project's anon key>
+  ```
+
+  Without them the app offers no sign-in. The anon key is public by design; the database's rules decide what it
+  may do. Signing in keeps a refresh token in the secure storage and the access token in memory alone.
 - **The test provider**, otherwise. It is `crates/celsus-testapi` running inside the app: it speaks the OpenAI
   protocol and gives the text back with accents on its vowels. It shows the whole path working and translates
   nothing. It listens on the phone alone, on a port and with a key made anew each time the app starts.
