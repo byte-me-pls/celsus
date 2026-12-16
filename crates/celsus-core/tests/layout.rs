@@ -464,3 +464,79 @@ fn a_translation_longer_than_the_clipped_original_is_not_cut() {
         "part of the translation lies outside the clipping area"
     );
 }
+
+#[test]
+fn bold_made_by_drawing_twice_is_read_once_and_wiped_whole() {
+    // The line is drawn, then drawn again a third of a point to the right, which is how some programs make
+    // bold. A third copy lies under a clip that only lets its lower edge show.
+    let content = "BT /F1 10 Tf 72 700 Td (Doug Toreen, Renville County) Tj ET\n\
+         BT /F1 10 Tf 72.3 700 Td (Doug Toreen, Renville County) Tj ET\n\
+         q 0 0 612 697 re W n BT /F1 10 Tf 72 700 Td (Doug Toreen, Renville County) Tj ET Q";
+    let found = blocks(content);
+    assert_eq!(found, vec!["Doug Toreen, Renville County".to_string()]);
+
+    let lang: Language = "tr".parse().unwrap();
+    let Some(fonts) = system_fonts(&lang) else {
+        eprintln!("no fonts found, skipping");
+        return;
+    };
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let block = &extracted.layout.blocks[0];
+    let translations =
+        BTreeMap::from([(block.id.clone(), "Doug Toreen, Renville İlçesi".to_string())]);
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let report = writer
+        .translate_page(&pages[0], &extracted, &translations, &lang)
+        .unwrap();
+    assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
+    let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let back_pages = back.pages().unwrap();
+    let read = celsus_pdf::interp::interpret(&back, &back_pages[0]).unwrap();
+    let lines: Vec<String> = read
+        .runs
+        .iter()
+        .map(|r| r.glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    assert!(
+        lines.iter().all(|t| !t.contains("County")),
+        "a copy of the original is still drawn: {lines:?}"
+    );
+}
+
+#[test]
+fn the_wider_space_after_a_full_stop_does_not_split_a_paragraph() {
+    // A justified paragraph set as TeX does, its words placed apart with no space characters, the spaces
+    // stretched and wider after each full stop. It is set four times on the page, so that the stops of the
+    // copies line up as the gap between two columns would.
+    let line = |text: &str| {
+        let words: Vec<String> = text
+            .split(' ')
+            .map(|w| {
+                let gap = if w.ends_with('.') { 700 } else { 400 };
+                format!("({w}) -{gap}")
+            })
+            .collect();
+        format!("[{}] TJ T*", words.join(" "))
+    };
+    let paragraph = |top: f32| {
+        format!(
+            "BT /F2 10 Tf 72 {top} Td 12 TL\n{}\n{}\n{}\n{}\nET",
+            line("Hello here is some text without a meaning. This text should show what a"),
+            line("printed text will look like at this place. If you read this text you will get"),
+            line("no information at all and the length of the words should match the"),
+            line("language it is written in, as it would in a real book"),
+        )
+    };
+    let page: Vec<String> = [700.0, 600.0, 500.0, 400.0].map(paragraph).into();
+    let found = blocks(&page.join("\n"));
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|b| b.starts_with("Hello") && b.contains("meaning. This")),
+        "{found:?}"
+    );
+}

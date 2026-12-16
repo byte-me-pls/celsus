@@ -227,6 +227,7 @@ pub fn extract_page_in(
     let mut glyphs = Vec::new();
     let mut scan_glyphs: HashSet<GlyphRef> = HashSet::new();
     let mut rotated_runs = Vec::new();
+    let mut clipped: Vec<G> = Vec::new();
     for (ri, run) in content.runs.iter().enumerate() {
         if run.render_mode == 7 || run.size < 1.0 {
             continue;
@@ -239,7 +240,22 @@ pub fn extract_page_in(
             continue;
         }
         for (gi, g) in run.glyphs.iter().enumerate() {
-            if g.text.is_empty() || !g.visible {
+            if g.text.is_empty() {
+                continue;
+            }
+            // Clipped by the centre, a glyph may still show an edge: it is wiped if it lies under a letter
+            // that is read.
+            if !g.visible {
+                if !hidden && !g.text.chars().all(char::is_whitespace) {
+                    clipped.push(G {
+                        space: false,
+                        text: g.text.clone(),
+                        rect: to_rect(g.bounds),
+                        baseline: cy1 - g.origin.1,
+                        size: run.size,
+                        at: GlyphRef { run: ri, glyph: gi },
+                    });
+                }
                 continue;
             }
             let scan = on_scan(&g.bounds) || (hidden && on_page_picture(&g.bounds));
@@ -259,6 +275,75 @@ pub fn extract_page_in(
                 at: GlyphRef { run: ri, glyph: gi },
             });
         }
+    }
+
+    // A word set in bold by drawing it twice, the second time a hair to the side, or text printed twice on
+    // the same spot: the second copy is the same letter over the first. It is read once, and wiped with it.
+    let mut twins: Vec<(GlyphRef, GlyphRef)> = Vec::new();
+    {
+        let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        let mut keep: Vec<G> = Vec::with_capacity(glyphs.len());
+        let cell = |v: f32| (v / 4.0).floor() as i32;
+        let twin_of =
+            |g: &G, keep: &[G], cells: &HashMap<(i32, i32), Vec<usize>>| -> Option<GlyphRef> {
+                let (cx, cy) = (cell(g.rect.x0), cell(g.baseline));
+                // Bold made by drawing twice moves the copy by a few hundredths of an em; the next of two equal
+                // letters stands a whole letter away.
+                let across = (g.rect.width() * 0.25).max(g.size * 0.04);
+                let up = g.size.max(1.0) * 0.15;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for &k in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                            let o = &keep[k];
+                            if o.text == g.text
+                                && (o.rect.x0 - g.rect.x0).abs() <= across
+                                && (o.baseline - g.baseline).abs() <= up
+                                && (o.size - g.size).abs() <= o.size * 0.1
+                            {
+                                return Some(o.at);
+                            }
+                        }
+                    }
+                }
+                None
+            };
+        // A letter of other text can fall on an equal letter by chance: a copy is a copy only if most of the
+        // letters of its run are.
+        let mut candidates: Vec<(G, GlyphRef, bool)> = Vec::new();
+        let mut letters: HashMap<usize, (usize, usize)> = HashMap::new();
+        let all = glyphs.drain(..).map(|g| (g, false));
+        for (g, clipped) in all.chain(clipped.into_iter().map(|g| (g, true))) {
+            if g.space {
+                keep.push(g);
+                continue;
+            }
+            let count = letters.entry(g.at.run).or_default();
+            count.0 += 1;
+            if let Some(first) = twin_of(&g, &keep, &cells) {
+                count.1 += 1;
+                candidates.push((g, first, clipped));
+                continue;
+            }
+            // A clipped glyph is never read, only wiped with the letter it lies under.
+            if clipped {
+                continue;
+            }
+            cells
+                .entry((cell(g.rect.x0), cell(g.baseline)))
+                .or_default()
+                .push(keep.len());
+            keep.push(g);
+        }
+        for (g, first, clipped) in candidates {
+            let (all, copied) = letters[&g.at.run];
+            if copied * 5 >= all * 4 {
+                twins.push((g.at, first));
+            } else if !clipped {
+                keep.push(g);
+            }
+        }
+        keep.sort_by_key(|g| g.at);
+        glyphs = keep;
     }
 
     // The text layer of a scan gives its words the size of the boxes they were read in, and those differ from
@@ -1164,6 +1249,23 @@ pub fn extract_page_in(
         });
     }
 
+    // The second copies go with the blocks of the first, to be wiped with them.
+    if !twins.is_empty() {
+        let mut owner: HashMap<GlyphRef, BlockId> = HashMap::new();
+        for (id, list) in &refs {
+            for g in list {
+                owner.insert(*g, id.clone());
+            }
+        }
+        for (twin, first) in twins {
+            if let Some(id) = owner.get(&first) {
+                refs.get_mut(id)
+                    .expect("owner of a listed glyph")
+                    .push(twin);
+            }
+        }
+    }
+
     Ok(ExtractedPage {
         layout: PageLayout {
             page: number,
@@ -1317,6 +1419,16 @@ fn uncovered(paths: &[interp::PathItem]) -> Vec<Option<[f32; 4]>> {
 /// A gap counts as a gutter when the text before it ends on an edge shared with at least two other rows (the
 /// right margin of a justified column) and another row has a gap starting or ending at the same place. Word
 /// spaces in justified text are wide too, but they do not line up like that.
+/// The size of most of the letters of a row.
+fn row_size(ink: &[&G]) -> f32 {
+    let mut sizes: Vec<f32> = ink.iter().map(|g| g.size).collect();
+    if sizes.is_empty() {
+        return 0.0;
+    }
+    sizes.sort_by(f32::total_cmp);
+    sizes[sizes.len() / 2]
+}
+
 fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<(usize, usize)> {
     struct Gap {
         row: usize,
@@ -1332,6 +1444,29 @@ fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<
     let mut edges = Vec::new();
     // Where rows begin.
     let mut starts = Vec::new();
+    // The usual space between words of each row. A justified line stretches its spaces, and a typesetter puts
+    // more after a full stop: such a space is a little wider than the others of its line, while the gap
+    // between two columns is much wider.
+    let word_space: Vec<Option<f32>> = rows
+        .iter()
+        .map(|row| {
+            let ink: Vec<&G> = row
+                .iter()
+                .map(|&i| &glyphs[i])
+                .filter(|g| !g.space)
+                .collect();
+            let mut spaces: Vec<f32> = ink
+                .windows(2)
+                .map(|w| w[1].rect.x0 - w[0].rect.x1)
+                .filter(|&gap| gap > row_size(&ink) * 0.15)
+                .collect();
+            if spaces.len() < 4 {
+                return None;
+            }
+            spaces.sort_by(f32::total_cmp);
+            Some(spaces[spaces.len() / 2])
+        })
+        .collect();
     for (ri, row) in rows.iter().enumerate() {
         let mut prev: Option<&G> = None;
         for &i in row {
@@ -1405,6 +1540,36 @@ fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<
     }
     for gap in &gaps {
         if !gap.wide {
+            continue;
+        }
+        // The wider space after a full stop: it follows the end of a sentence, is a little wider than the other
+        // spaces of its line, and the lines just above and below have no gap there, as they would at the edge
+        // of a column. (Copies of one paragraph further down the page can have theirs at the same place.)
+        let before = &glyphs[rows[gap.row]
+            .iter()
+            .copied()
+            .take_while(|&i| i != gap.after)
+            .filter(|&i| !glyphs[i].space)
+            .last()
+            .unwrap_or(gap.after)];
+        let stop = before
+            .text
+            .trim_end_matches(['"', '\'', '\u{201d}', '\u{2019}', ')'])
+            .ends_with(['.', '!', '?', ':', ';']);
+        let baseline = glyphs[gap.after].baseline;
+        let size = glyphs[gap.after].size;
+        let neighbour_gap = gaps.iter().any(|o| {
+            o.row != gap.row
+                && o.wide
+                && (glyphs[o.after].baseline - baseline).abs() < size * 3.0
+                && o.x0 < gap.x1
+                && o.x1 > gap.x0
+        });
+        let sentence = gap.wordlike
+            && stop
+            && !neighbour_gap
+            && word_space[gap.row].is_some_and(|usual| gap.x1 - gap.x0 < usual * 2.2);
+        if sentence {
             continue;
         }
         let shared_edge = edges.iter().filter(|e| (*e - gap.x0).abs() < 1.0).count() >= 3;
