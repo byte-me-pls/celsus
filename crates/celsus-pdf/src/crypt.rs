@@ -113,6 +113,17 @@ impl Crypt {
             _ => return Err(Error::Unsupported(format!("encryption version {v}"))),
         };
         let length = length.clamp(5, 16);
+        // Only the attached files are encrypted (their crypt filter asks for a password when one is opened):
+        // the pages are in the clear and need no key.
+        if strings == Method::Identity && streams == Method::Identity {
+            return Ok(Crypt {
+                key: Vec::new(),
+                strings,
+                streams,
+                encrypt_metadata,
+                dict_num,
+            });
+        }
 
         let o = bytes("O");
         let u = bytes("U");
@@ -654,6 +665,24 @@ mod tests {
             Crypt::open(&dict("<</Filter/FOPN_fLock/V 1>>"), None, &[]),
             Err(Error::Encrypted)
         ));
+    }
+
+    #[test]
+    fn a_file_whose_attachments_alone_are_locked_opens() {
+        // AES-256 for embedded files only; the password that opens them is not known, and not needed.
+        let encrypt = dict(
+            "<</Filter/Standard/V 5/R 6/CF<</StdCF<</AuthEvent/EFOpen/CFM/AESV3/Length 32>>>>\
+             /StmF/Identity/StrF/Identity/EFF/StdCF/O<00>/U<00>>>",
+        );
+        let crypt = Crypt::open(&encrypt, None, &[]).unwrap();
+        let id = ObjRef {
+            num: 4,
+            generation: 0,
+        };
+        assert_eq!(
+            crypt.decrypt_object(id, Object::String(b"plain".to_vec())),
+            Object::String(b"plain".to_vec())
+        );
     }
 
     #[test]
