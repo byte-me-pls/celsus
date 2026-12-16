@@ -38,3 +38,7 @@ opt-level = 3
 [profile.mobile]
 inherits = "release"
 strip = "none"
+
+# The OCR crate, with only the PNG and JPEG image formats built; see third_party/pure-onnx-ocr/Cargo.toml.
+[patch.crates-io]
+pure-onnx-ocr = { path = "third_party/pure-onnx-ocr" }

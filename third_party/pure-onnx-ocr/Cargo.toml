@@ -1,0 +1,33 @@
+# pure-onnx-ocr 0.3.2 (Apache-2.0, https://github.com/siska-tech/pure-onnx-ocr), unchanged but for its image
+# dependencies: upstream takes `image` and `imageproc` with every default format, encoders for AVIF, EXR, TIFF and
+# the rest among them, which made the phone's engine library many megabytes larger. Celsus hands it PNG or JPEG
+# pages only, so only those two are built here.
+[package]
+edition = "2021"
+rust-version = "1.91"
+name = "pure-onnx-ocr"
+version = "0.3.2"
+description = "Pure Rust OCR pipeline that runs PaddleOCR DBNet + CTC ONNX models (vendored for Celsus with fewer image formats)"
+license = "Apache-2.0"
+repository = "https://github.com/siska-tech/pure-onnx-ocr"
+publish = false
+
+[features]
+default = ["multithread"]
+multithread = ["tract-linalg/multithread-mm", "dep:rayon", "imageproc/rayon"]
+
+[lib]
+name = "pure_onnx_ocr"
+path = "src/lib.rs"
+
+[dependencies]
+geo-types = "=0.7.12"
+i_overlay = "4.1.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+imageproc = { version = "0.25.0", default-features = false }
+log = "0.4"
+ndarray = "0.17"
+rayon = { version = "1", optional = true }
+time = "0.3.44"
+tract-linalg = "0.23.9"
+tract-onnx = "0.23.9"

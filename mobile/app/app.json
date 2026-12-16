@@ -29,7 +29,11 @@
           "android": {
             "buildArchs": [
               "arm64-v8a"
-            ]
+            ],
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": true,
+            "extraProguardRules": "-keep class com.celsusengine.** { *; }\n-keep class com.revenuecat.purchases.** { *; }\n-keep class com.facebook.react.turbomodule.** { *; }\n-keep class app.celsus.keepalive.** { *; }"
           }
         }
       ],

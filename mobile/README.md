@@ -105,6 +105,12 @@ The app is built for `arm64-v8a` only, 64-bit phones, which keeps it about half 
 no barcodes, and it took 5 MB. For that `expo-camera` is built from source (`package.json`, `expo.autolinking`): the
 prebuilt one brings the scanner along whatever the setting says.
 
+Release builds run R8 over the Java and Kotlin code, drop unused resources and compress the native libraries
+(`expo-build-properties` in `app/app.json`); the keep rules there protect the engine's and RevenueCat's classes. The
+OCR crate is taken from `third_party/pure-onnx-ocr` with only the PNG and JPEG image formats, not every one `image`
+knows. The release APK comes to about 27 MB, most of it the engine (tract, which runs the reading models, is the
+larger half).
+
 ### Release builds
 
 Copy `app/.env.example` to `app/.env` and fill it in: the Supabase project and RevenueCat's public keys. To sign
