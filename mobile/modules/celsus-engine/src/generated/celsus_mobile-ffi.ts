@@ -272,6 +272,16 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_celsus_mobile_fn_clone_pagedrawer": {
+      args: [FfiType.Handle],
+      ret: FfiType.Handle,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_free_pagedrawer": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_celsus_mobile_fn_clone_probe": {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
@@ -325,6 +335,26 @@ const DEFINITIONS = {
     "uniffi_celsus_mobile_fn_method_book_page_text": {
       args: [FfiType.Handle, FfiType.UInt32],
       ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_constructor_pagedrawer_open": {
+      args: [FfiType.RustBuffer],
+      ret: FfiType.Handle,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_method_pagedrawer_draw": {
+      args: [FfiType.Handle, FfiType.UInt32, FfiType.UInt32, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_method_pagedrawer_drawn": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_method_pagedrawer_page_count": {
+      args: [FfiType.Handle],
+      ret: FfiType.UInt32,
       hasRustCallStatus: true,
     },
     "uniffi_celsus_mobile_fn_constructor_probe_ask": {
@@ -388,6 +418,26 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_celsus_mobile_checksum_method_book_page_text": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_constructor_pagedrawer_open": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_pagedrawer_draw": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_pagedrawer_drawn": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_pagedrawer_page_count": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -493,6 +543,8 @@ interface NativeModuleInterface {
     ffi_celsus_mobile_rust_future_free_void(handle: bigint): void;
     uniffi_celsus_mobile_fn_clone_book(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_free_book(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_celsus_mobile_fn_clone_pagedrawer(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_celsus_mobile_fn_free_pagedrawer(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_clone_probe(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_free_probe(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_clone_translation(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
@@ -504,6 +556,10 @@ interface NativeModuleInterface {
     uniffi_celsus_mobile_fn_method_book_page_count(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_celsus_mobile_fn_method_book_page_summary(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_method_book_page_text(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_celsus_mobile_fn_constructor_pagedrawer_open(path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_celsus_mobile_fn_method_pagedrawer_draw(uniffiSelf: bigint, number: number, width: number, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_celsus_mobile_fn_method_pagedrawer_drawn(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_celsus_mobile_fn_method_pagedrawer_page_count(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_celsus_mobile_fn_constructor_probe_ask(provider: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_method_probe_answer(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_constructor_translation_start(plan: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
@@ -517,6 +573,10 @@ interface NativeModuleInterface {
     uniffi_celsus_mobile_checksum_method_book_page_count(): number;
     uniffi_celsus_mobile_checksum_method_book_page_summary(): number;
     uniffi_celsus_mobile_checksum_method_book_page_text(): number;
+    uniffi_celsus_mobile_checksum_constructor_pagedrawer_open(): number;
+    uniffi_celsus_mobile_checksum_method_pagedrawer_draw(): number;
+    uniffi_celsus_mobile_checksum_method_pagedrawer_drawn(): number;
+    uniffi_celsus_mobile_checksum_method_pagedrawer_page_count(): number;
     uniffi_celsus_mobile_checksum_constructor_probe_ask(): number;
     uniffi_celsus_mobile_checksum_method_probe_answer(): number;
     uniffi_celsus_mobile_checksum_constructor_translation_start(): number;

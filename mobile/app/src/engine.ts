@@ -2,6 +2,7 @@
 export {
   Book as PdfBook,
   EngineError,
+  PageDrawer,
   Probe,
   Stage,
   Translation,
@@ -9,4 +10,4 @@ export {
   engineVersion,
   testProvider,
 } from 'celsus-engine';
-export type { Plan, Progress, Provider } from 'celsus-engine';
+export type { DrawnPage, Plan, Progress, Provider } from 'celsus-engine';

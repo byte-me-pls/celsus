@@ -216,6 +216,66 @@ const FfiConverterTypeBlockText = (() => {
 })();
 
 /**
+ * A page that was drawn, or could not be.
+ */
+export type DrawnPage = {
+    /**
+     * 1 for the first page.
+     */
+    number: number,
+    /**
+     * Where the picture was written; empty when it could not be drawn.
+     */
+    path: string,
+    width: number,
+    height: number
+}
+
+/**
+ * Generated factory for {@link DrawnPage} record objects.
+ */
+export const DrawnPage = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DrawnPage, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DrawnPage>,
+    });
+})();
+
+const FfiConverterTypeDrawnPage = (() => {
+    type TypeName = DrawnPage;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                number: FfiConverterUInt32.readFromCursor(c), 
+                path: FfiConverterString.readFromCursor(c), 
+                width: FfiConverterUInt32.readFromCursor(c), 
+                height: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.number, c);
+            FfiConverterString.writeIntoCursor(value.path, c);
+            FfiConverterUInt32.writeIntoCursor(value.width, c);
+            FfiConverterUInt32.writeIntoCursor(value.height, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.number) +
+             FfiConverterString.allocationSize(value.path) +
+             FfiConverterUInt32.allocationSize(value.width) +
+             FfiConverterUInt32.allocationSize(value.height);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * A block that was left as it was in the original.
  */
 export type LeftBlock = {
@@ -1216,6 +1276,194 @@ const uniffiTypeBookObjectFactory: UniffiObjectFactory<BookLike> = (() => {
 const FfiConverterTypeBook = new FfiConverterObject(uniffiTypeBookObjectFactory);
 
 /**
+ * Draws the pages of one PDF.
+ */
+export interface PageDrawerLike {
+    
+/**
+ * Draw page `number` (1 for the first) `width` pixels wide into a PNG file at `path`. The answer comes
+ * with `drawn`.
+ */
+    draw(number: number, width: number, path: string) /*throws*/: void;
+/**
+ * The pages drawn since this was last asked, and those that could not be.
+ */
+    drawn(): Array<DrawnPage>;
+/**
+ * Pages the drawer found: 0 when the file cannot be drawn at all.
+ */
+    pageCount(): number;
+}
+/**
+ * @deprecated Use `PageDrawerLike` instead.
+ */
+export type PageDrawerInterface = PageDrawerLike;
+
+
+/**
+ * Draws the pages of one PDF.
+ */
+export class PageDrawer extends UniffiAbstractObject implements PageDrawerLike {
+
+    readonly [uniffiTypeNameSymbol] = "PageDrawer";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypePageDrawerObjectFactory.bless(pointer);
+}
+
+    
+/**
+ * Open the PDF at `path` for drawing.
+ */
+    static open(path: string): PageDrawerLike /*throws*/ {
+    return FfiConverterTypePageDrawer.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_constructor_pagedrawer_open(
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    
+/**
+ * Draw page `number` (1 for the first) `width` pixels wide into a PNG file at `path`. The answer comes
+ * with `drawn`.
+ */
+    draw(number: number, width: number, path: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_celsus_mobile_fn_method_pagedrawer_draw(
+                uniffiTypePageDrawerObjectFactory.clonePointer(this),
+        FfiConverterUInt32.lower(number, nativeModule().rustbuffer_alloc),
+        FfiConverterUInt32.lower(width, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * The pages drawn since this was last asked, and those that could not be.
+ */
+    drawn(): Array<DrawnPage> {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_pagedrawer_drawn(
+                uniffiTypePageDrawerObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeDrawnPage.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Pages the drawer found: 0 when the file cannot be drawn at all.
+ */
+    pageCount(): number {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_pagedrawer_page_count(
+                uniffiTypePageDrawerObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypePageDrawerObjectFactory.pointer(this);
+            uniffiTypePageDrawerObjectFactory.freePointer(pointer);
+            uniffiTypePageDrawerObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is PageDrawer {
+        return uniffiTypePageDrawerObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypePageDrawerObjectFactory: UniffiObjectFactory<PageDrawerLike> = (() => {
+    
+    /// <reference lib="es2021" />
+    const registry = uniffiFinalizationRegistry<UniffiHandle>((heldValue: UniffiHandle) => {
+        uniffiTypePageDrawerObjectFactory.freePointer(heldValue);
+    });
+    
+    return {
+    create(pointer: UniffiHandle): PageDrawerLike {
+        const instance = Object.create(PageDrawer.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "PageDrawer";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        const ptr = {
+            p, // make sure this object doesn't get optimized away.
+            markDestroyed: () => undefined,
+        };
+        if (registry) {
+            registry.register(ptr, p, ptr);
+        }
+        return ptr;
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        if (registry) {
+            registry.unregister(ptr_);
+        }
+    },
+
+    pointer(obj_: PageDrawerLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: PageDrawerLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_clone_pagedrawer(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_free_pagedrawer(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is PageDrawerLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "PageDrawer";
+    },
+}})();
+const FfiConverterTypePageDrawer = new FfiConverterObject(uniffiTypePageDrawerObjectFactory);
+
+/**
  * A question to a provider that is still on its way, or answered. Asking takes a moment, so it happens on a
  * thread of its own and the app looks for the answer.
  */
@@ -1535,6 +1783,9 @@ const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 // FfiConverter for Array<LeftBlock>
 const FfiConverterSequenceTypeLeftBlock = new FfiConverterArray(FfiConverterTypeLeftBlock);
 
+// FfiConverter for Array<DrawnPage>
+const FfiConverterSequenceTypeDrawnPage = new FfiConverterArray(FfiConverterTypeDrawnPage);
+
 // FfiConverter for Reached | undefined
 const FfiConverterOptionalTypeReached = new FfiConverterOptional(FfiConverterTypeReached);
 
@@ -1578,6 +1829,18 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_celsus_mobile_checksum_method_book_page_text() !== 60609) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_book_page_text");
     }
+    if (nativeModule().uniffi_celsus_mobile_checksum_constructor_pagedrawer_open() !== 488) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_pagedrawer_open");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_pagedrawer_draw() !== 26973) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_pagedrawer_draw");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_pagedrawer_drawn() !== 2571) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_pagedrawer_drawn");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_pagedrawer_page_count() !== 44006) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_pagedrawer_page_count");
+    }
     if (nativeModule().uniffi_celsus_mobile_checksum_constructor_probe_ask() !== 251) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_probe_ask");
     }
@@ -1601,8 +1864,10 @@ export default Object.freeze({
   converters: {
     FfiConverterTypeBlockText,
     FfiConverterTypeBook,
+    FfiConverterTypeDrawnPage,
     FfiConverterTypeEngineError,
     FfiConverterTypeLeftBlock,
+    FfiConverterTypePageDrawer,
     FfiConverterTypePageSummary,
     FfiConverterTypePageText,
     FfiConverterTypePlan,

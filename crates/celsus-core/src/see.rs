@@ -105,6 +105,89 @@ impl Eye {
     }
 }
 
+/// Draws pages to be looked at by a reader, as PNG pictures. Reading the file this other way can fail or panic
+/// where the rest of the library does not: then there is no picture, and nothing else is lost.
+pub struct Drawer {
+    pdf: Option<Pdf>,
+}
+
+/// A page drawn as a PNG picture, `width` by `height` pixels.
+pub struct Png {
+    pub data: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Drawer {
+    pub fn open(file: &[u8]) -> Drawer {
+        let data = Arc::new(file.to_vec());
+        Drawer {
+            pdf: std::panic::catch_unwind(|| Pdf::new(data).ok())
+                .ok()
+                .flatten(),
+        }
+    }
+
+    pub fn pages(&self) -> usize {
+        self.pdf.as_ref().map_or(0, |p| p.pages().len())
+    }
+
+    /// The page with this index (from 0), `width` pixels wide and as tall as it is in proportion. The page is
+    /// drawn as it is shown, turned where it says so.
+    pub fn draw(&self, index: usize, width: u32) -> Option<Png> {
+        let pdf = self.pdf.as_ref()?;
+        let pages = pdf.pages();
+        let page = pages.get(index)?;
+        let (w, h) = page.render_dimensions();
+        if !(w >= 1.0 && h >= 1.0 && w < 20_000.0 && h < 20_000.0) {
+            return None;
+        }
+        // Never more than twelve million pixels, whatever is asked.
+        let scale = (width.clamp(16, 4096) as f32 / w).min((12_000_000.0 / (w * h)).sqrt());
+        let pixmap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            render(
+                page,
+                &RenderCache::new(),
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            )
+        }))
+        .ok()?;
+        let (width, height) = (pixmap.width() as u32, pixmap.height() as u32);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let rgb: Vec<u8> = pixmap
+            .data_as_u8_slice()
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        let mut data = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new_with_quality(
+                &mut data,
+                image::codecs::png::CompressionType::Fast,
+                image::codecs::png::FilterType::Adaptive,
+            ),
+            &rgb,
+            width,
+            height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+        Some(Png {
+            data,
+            width,
+            height,
+        })
+    }
+}
+
 fn draw(pdf: &Pdf, index: usize) -> Option<Drawn> {
     let pages = pdf.pages();
     let page = pages.get(index)?;

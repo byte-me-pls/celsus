@@ -5,7 +5,10 @@
 
 use std::sync::{Mutex, mpsc};
 
+mod draw;
 mod translate;
+
+pub use draw::{DrawnPage, PageDrawer};
 
 pub use translate::{
     LeftBlock, Plan, Probe, Progress, Provider, Reached, Stage, TestProvider, Translation,

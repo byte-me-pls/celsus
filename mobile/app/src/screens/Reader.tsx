@@ -1,11 +1,12 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
+import { Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Text as SvgText } from 'react-native-svg';
 
 import { Icon } from '../components/Icon';
 import type { PdfBook } from '../engine';
 import { languageName } from '../languages';
+import { usePagePicture } from '../pictures';
 import { type Book, explain, openPdf } from '../library';
 import { useNav } from '../nav';
 import { type ReaderPrefs, faceStyle, leading, papers } from '../readerPrefs';
@@ -336,6 +337,23 @@ function Open({ book }: { book: Book }) {
   const paper = papers[phone && showingText ? prefs.paper : 'black'];
   const sheetWidth = window.width - 48;
   const current = read && read.number === page ? read : null;
+  // The page drawn as it is laid out, for the page view and for pages with no text to read.
+  const wantPicture = !book.sample && !openProblem && (!phone || (current?.page?.blocks.length ?? 1) === 0);
+  const drawing = usePagePicture(
+    book,
+    wantPicture ? showing : undefined,
+    page,
+    wantPicture ? sheetWidth * PixelRatio.get() : 0,
+    showing ? (translation?.progress ?? 0) : 0,
+  );
+  const drawnPage = wantPicture && drawing.picture ? (
+    <Image
+      source={{ uri: drawing.picture.uri }}
+      style={[styles.drawn, { width: sheetWidth, height: (sheetWidth * drawing.picture.height) / drawing.picture.width }]}
+      resizeMode="contain"
+      accessibilityLabel={`Page ${page}`}
+    />
+  ) : null;
 
   const translatedPages = translation ? Math.round((translation.progress / 100) * pages) : 0;
   const status =
@@ -383,11 +401,16 @@ function Open({ book }: { book: Book }) {
       </View>
     );
   } else if (current.page.blocks.length === 0) {
-    content = (
+    content = drawnPage ? (
+      <View style={styles.pageView}>
+        {drawnPage}
+        <Sub style={styles.note}>This page has no text to translate: it is a picture or a scan. Reading scans is not built yet.</Sub>
+      </View>
+    ) : (
       <View style={styles.state}>
         <View style={styles.rule} />
         <Text style={text.lead}>No text on this page</Text>
-        <Sub>It may be a picture or a scan. Drawing pages and reading scans are not built yet.</Sub>
+        <Sub>{drawing.failed ? 'It may be a picture or a scan, and it could not be drawn.' : 'Drawing the page…'}</Sub>
       </View>
     );
   } else if (phone) {
@@ -399,9 +422,11 @@ function Open({ book }: { book: Book }) {
   } else {
     content = (
       <View style={styles.pageView}>
-        <Sheet page={current.page} width={sheetWidth} />
+        {drawnPage ?? <Sheet page={current.page} width={sheetWidth} />}
         <Sub style={styles.note}>The page as it is laid out in the PDF. “Fit to phone” is easier to read.</Sub>
-        <Sub style={styles.note}>Only the text is placed. Pictures are not drawn yet.</Sub>
+        {!drawnPage && (
+          <Sub style={styles.note}>{drawing.failed ? 'The page could not be drawn: only its text is placed.' : 'Drawing the page… Its text is placed meanwhile.'}</Sub>
+        )}
       </View>
     );
   }
@@ -520,6 +545,7 @@ const styles = StyleSheet.create({
   note: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19 },
 
   pageView: { paddingTop: 6, paddingHorizontal: 24, paddingBottom: 24, gap: 14 },
+  drawn: { backgroundColor: '#ffffff', borderRadius: 3 },
   sheet: {
     backgroundColor: sheet.ground,
     borderRadius: 3,

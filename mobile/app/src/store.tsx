@@ -16,6 +16,7 @@ import {
   translationFiles,
   writeJson,
 } from './library';
+import { forgetPictures } from './pictures';
 import { chooseProvider } from './provider';
 import { type Account, type Allowance, allowance as askAllowance, signOut as leaveService, signedIn } from './service';
 import { type ReaderPrefs, defaultReaderPrefs } from './readerPrefs';
@@ -337,7 +338,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       changeJobs((now) => (now.some((j) => j.bookId === book.id) ? now.filter((j) => j.bookId !== book.id) : now));
       // Read afresh, so that translations noted since the screen last drew are removed with it.
-      setOwn((now) => removeBook(now.find((b) => b.id === book.id) ?? book, now));
+      setOwn((now) => {
+        const gone = now.find((b) => b.id === book.id) ?? book;
+        forgetPictures(gone);
+        for (const t of gone.translations) if (t.file) forgetPictures(gone, t.file);
+        return removeBook(gone, now);
+      });
     },
     [changeJobs],
   );
