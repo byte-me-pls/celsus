@@ -430,6 +430,28 @@ impl TrueType {
         Ok(map)
     }
 
+    /// The character each glyph is drawn for, by the font's own character map: what a font put into a PDF
+    /// without a ToUnicode map still says about its glyphs. Where several characters share a glyph, the first
+    /// that is not for private use is taken; a symbol font's codes at U+F020..U+F0FF stand for 0x20..0xFF.
+    pub fn chars_of_glyphs(&self) -> std::collections::HashMap<u16, char> {
+        let mut out = std::collections::HashMap::new();
+        for (&code, &gid) in &self.cmap {
+            let code = if (0xF020..=0xF0FF).contains(&code) {
+                code - 0xF000
+            } else {
+                code
+            };
+            let Some(c) = char::from_u32(code) else {
+                continue;
+            };
+            if c.is_control() || ('\u{E000}'..='\u{F8FF}').contains(&c) {
+                continue;
+            }
+            out.entry(gid).or_insert(c);
+        }
+        out
+    }
+
     pub fn glyph(&self, c: char) -> Option<u16> {
         if let (Some(figures), true) = (&self.figures, c.is_ascii_digit()) {
             return Some(figures[c as usize - '0' as usize]);

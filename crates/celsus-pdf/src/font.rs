@@ -37,6 +37,9 @@ pub struct Font {
     simple_widths: Vec<f32>,
     cmap: CMap,
     to_unicode: Option<CMap>,
+    /// For a composite font with no ToUnicode map: the text of each CID, from the embedded font's own
+    /// character map.
+    cid_text: HashMap<u32, String>,
     cid_widths: HashMap<u32, f32>,
     default_width: f32,
     /// Glyph space to text space for widths: 0.001 except for Type3 fonts.
@@ -76,6 +79,7 @@ impl Font {
             simple_widths: Vec::new(),
             cmap: CMap::default(),
             to_unicode: None,
+            cid_text: HashMap::new(),
             cid_widths: HashMap::new(),
             default_width: 0.5,
             width_scale: 0.001,
@@ -122,6 +126,7 @@ impl Font {
             simple_widths: vec![0.0; 256],
             cmap: CMap::default(),
             to_unicode: None,
+            cid_text: HashMap::new(),
             cid_widths: HashMap::new(),
             default_width: 1.0,
             width_scale: 0.001,
@@ -160,7 +165,9 @@ impl Font {
         }
 
         match kind {
-            FontKind::Composite => font.load_composite(doc, dict, descendant.as_ref()),
+            FontKind::Composite => {
+                font.load_composite(doc, dict, descendant.as_ref(), program.as_deref())
+            }
             FontKind::Simple | FontKind::Type3 => {
                 font.load_simple(doc, dict, descriptor.as_ref(), program.as_deref())
             }
@@ -333,8 +340,31 @@ impl Font {
             }
             self.simple_unicode[usize::from(code)] = text;
         }
+        // Names that are a letter or two and a number (`a97`, `g65`, `C101`), as TeX's bitmap fonts and some
+        // converters give them, stand for the code itself when every such name in the font carries its own
+        // code: then `a97` is "a". Where the numbers are anything else (glyph ids), they say nothing.
+        let numbered = |name: &[u8]| -> Option<u32> {
+            let letters = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+            let digits = &name[letters..];
+            ((1..=2).contains(&letters)
+                && (2..=3).contains(&digits.len())
+                && digits.iter().all(u8::is_ascii_digit))
+            .then(|| std::str::from_utf8(digits).ok()?.parse().ok())
+            .flatten()
+        };
+        let numeric: Vec<(u8, u32)> = differences
+            .iter()
+            .filter(|(_, name)| glyph_name_to_unicode(name).is_none())
+            .filter_map(|(code, name)| Some((*code, numbered(name)?)))
+            .collect();
+        let codes_by_number =
+            numeric.len() >= 3 && numeric.iter().all(|(code, n)| u32::from(*code) == *n);
         for (code, name) in differences {
-            self.simple_unicode[usize::from(code)] = glyph_name_to_unicode(&name);
+            let text = glyph_name_to_unicode(&name).or_else(|| {
+                (codes_by_number && (32..127).contains(&code) || codes_by_number && code >= 160)
+                    .then(|| char::from(code).to_string())
+            });
+            self.simple_unicode[usize::from(code)] = text;
         }
         // Only the codes the font lists a width for: the others all share the width of a missing glyph.
         let letters = letter_widths(listed.filter(|&code| code < 256).filter_map(|code| {
@@ -354,7 +384,13 @@ impl Font {
         self.letters = letters;
     }
 
-    fn load_composite(&mut self, doc: &Document, dict: &Dict, descendant: Option<&Dict>) {
+    fn load_composite(
+        &mut self,
+        doc: &Document,
+        dict: &Dict,
+        descendant: Option<&Dict>,
+        program: Option<&[u8]>,
+    ) {
         match doc.get_in(dict, "Encoding").as_deref() {
             Some(Object::Name(n)) => {
                 self.vertical = n.ends_with(b"-V");
@@ -419,6 +455,19 @@ impl Font {
                 }
             }
         }
+        if self.to_unicode.is_none()
+            && let Some(program) = program
+        {
+            self.cid_text = cid_text_from_program(doc, cid_font, program);
+            if !self.cid_text.is_empty() {
+                let letters = letter_widths(self.cid_text.iter().map(|(cid, text)| {
+                    let width = self.cid_widths.get(cid).copied();
+                    (text.as_str(), width.unwrap_or(self.default_width))
+                }));
+                self.fixed_pitch |= even_pitch(&letters, None);
+                self.letters = letters;
+            }
+        }
         if let Some(map) = &self.to_unicode {
             let letters = letter_widths(map.unicode.iter().map(|(&code, text)| {
                 let cid = self.cmap.cid(code);
@@ -448,7 +497,9 @@ impl Font {
                     FontKind::Composite => {
                         let cid = self.cmap.cid(code);
                         (
-                            mapped.unwrap_or_default(),
+                            mapped
+                                .or_else(|| self.cid_text.get(&cid).cloned())
+                                .unwrap_or_default(),
                             self.cid_widths
                                 .get(&cid)
                                 .copied()
@@ -474,6 +525,36 @@ impl Font {
                 }
             })
             .collect()
+    }
+}
+
+/// The text of each CID of a composite TrueType font, read from the font itself: its character map gives each
+/// glyph's character, and the font's CIDToGIDMap (the identity unless it says otherwise) each CID's glyph.
+fn cid_text_from_program(doc: &Document, cid_font: &Dict, program: &[u8]) -> HashMap<u32, String> {
+    let Ok(face) = crate::ttf::TrueType::parse(program.to_vec()) else {
+        return HashMap::new();
+    };
+    let chars = face.chars_of_glyphs();
+    if chars.is_empty() {
+        return HashMap::new();
+    }
+    let mapped = doc
+        .get_in(cid_font, "CIDToGIDMap")
+        .and_then(|m| m.as_stream().and_then(|s| doc.stream_data(s).ok()));
+    match mapped {
+        Some(table) => table
+            .chunks_exact(2)
+            .enumerate()
+            .filter_map(|(cid, g)| {
+                let gid = u16::from_be_bytes([g[0], g[1]]);
+                let c = chars.get(&gid).filter(|_| gid != 0)?;
+                Some((cid as u32, c.to_string()))
+            })
+            .collect(),
+        None => chars
+            .into_iter()
+            .map(|(gid, c)| (u32::from(gid), c.to_string()))
+            .collect(),
     }
 }
 

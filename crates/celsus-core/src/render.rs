@@ -1156,11 +1156,90 @@ impl<'d> BookWriter<'d> {
         };
         page_dict.insert(b"Resources".to_vec(), Object::Dict(resources));
         page_dict.insert(b"Contents".to_vec(), Object::Ref(contents));
+        let rewritten: Vec<Rect> = extracted
+            .layout
+            .blocks
+            .iter()
+            .filter(|b| report.replaced.contains(&b.id))
+            .map(|b| b.rect)
+            .collect();
+        self.hide_link_frames(&mut page_dict, &rewritten, cx0, cy1)?;
         if let Some(plan) = &plan {
             self.move_annotations(&mut page_dict, plan, cx0, cy1)?;
         }
         self.saver.set(page.id, Object::Dict(page_dict));
         Ok(report)
+    }
+
+    /// A link drawn with a frame (a citation or a cross reference, as LaTeX's hyperref draws them) stays where its
+    /// words were, and the translation puts other words there: its frame is taken away, so that it does not box
+    /// a word it has nothing to do with. The link itself still works where it was.
+    fn hide_link_frames(
+        &mut self,
+        page: &mut Dict,
+        rewritten: &[Rect],
+        cx0: f64,
+        cy1: f64,
+    ) -> celsus_pdf::Result<()> {
+        if rewritten.is_empty() {
+            return Ok(());
+        }
+        let mut list = match page.get(b"Annots".as_slice()) {
+            Some(Object::Array(list)) => list.clone(),
+            Some(Object::Ref(id)) => match self.saver.get(*id)? {
+                Object::Array(list) => list,
+                _ => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        let unframe = |annotation: &mut Dict| -> bool {
+            if celsus_pdf::object::get(annotation, "Subtype").and_then(Object::as_name)
+                != Some(b"Link".as_slice())
+            {
+                return false;
+            }
+            let Some(rect) = celsus_pdf::object::get(annotation, "Rect")
+                .and_then(celsus_pdf::object::numbers)
+                .filter(|r| r.len() == 4)
+            else {
+                return false;
+            };
+            let (x, y) = (
+                ((rect[0] + rect[2]) / 2.0 - cx0) as f32,
+                (cy1 - (rect[1] + rect[3]) / 2.0) as f32,
+            );
+            let over_text = rewritten
+                .iter()
+                .any(|r| x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+            if !over_text {
+                return false;
+            }
+            annotation.insert(
+                b"Border".to_vec(),
+                Object::Array(vec![Object::Int(0), Object::Int(0), Object::Int(0)]),
+            );
+            annotation.remove(b"BS".as_slice());
+            annotation.remove(b"AP".as_slice());
+            true
+        };
+        let mut direct = false;
+        for entry in &mut list {
+            match entry {
+                Object::Ref(id) => {
+                    if let Object::Dict(mut annotation) = self.saver.get(*id)?
+                        && unframe(&mut annotation)
+                    {
+                        self.saver.set(*id, Object::Dict(annotation));
+                    }
+                }
+                Object::Dict(annotation) => direct |= unframe(annotation),
+                _ => {}
+            }
+        }
+        if direct {
+            page.insert(b"Annots".to_vec(), Object::Array(list));
+        }
+        Ok(())
     }
 
     /// Links and notes that stand in a column go with it.
