@@ -909,6 +909,43 @@ impl<'d> BookWriter<'d> {
             out.push(b'\n');
             out.extend_from_slice(&b"Q\n".repeat(open + 1));
         };
+        // Content drawn again in another place takes the page's patterns with it only inside a form of its own:
+        // a pattern is laid out in the space of the page or form that uses it, and moving the content with `cm`
+        // moves what is filled but not its pattern (a bar's lettering, a texture), which then shows wrong.
+        let patterned = self
+            .doc
+            .get_in(&page.resources, "Pattern")
+            .and_then(|p| p.as_dict().map(|d| !d.is_empty()))
+            .unwrap_or(false);
+        let mut forms: Vec<(Vec<u8>, ObjRef)> = Vec::new();
+        let mut moved = |saver: &mut Saver<'d>, out: &mut Vec<u8>, data: &[u8]| {
+            if !patterned {
+                wrapped(out, data);
+                return;
+            }
+            let mut body = Vec::new();
+            wrapped(&mut body, data);
+            let form = saver.add(Object::Stream(Stream {
+                dict: [
+                    (b"Type".to_vec(), Object::Name(b"XObject".to_vec())),
+                    (b"Subtype".to_vec(), Object::Name(b"Form".to_vec())),
+                    (
+                        b"BBox".to_vec(),
+                        Object::Array([-32768, -32768, 32768, 32768].map(Object::Int).to_vec()),
+                    ),
+                    (b"Resources".to_vec(), Object::Dict(page.resources.clone())),
+                    (b"Filter".to_vec(), Object::Name(b"FlateDecode".to_vec())),
+                ]
+                .into_iter()
+                .collect(),
+                data: celsus_pdf::filters::deflate(&body),
+            }));
+            let name = format!("CelsusMoved{}", forms.len()).into_bytes();
+            out.push(b'/');
+            out.extend_from_slice(&name);
+            out.extend_from_slice(b" Do\n");
+            forms.push((name, form));
+        };
         let mut stream = Vec::new();
         match &plan {
             None => wrapped(&mut stream, &original),
@@ -948,7 +985,7 @@ impl<'d> BookWriter<'d> {
                         real(f64::from(column.dx))
                     );
                     stream.extend_from_slice(lead.as_bytes());
-                    wrapped(&mut stream, &own);
+                    moved(&mut self.saver, &mut stream, &own);
                     stream.extend_from_slice(b"Q\n");
                 }
             }
@@ -1037,7 +1074,7 @@ impl<'d> BookWriter<'d> {
                 .or_else(|| extracted.content.data.get(&Source::Page).cloned())
                 .unwrap_or_default();
             stream.extend_from_slice(lead.as_bytes());
-            wrapped(&mut stream, &own);
+            moved(&mut self.saver, &mut stream, &own);
             stream.extend_from_slice(b"Q\n");
         }
         if !whites_after.is_empty() {
@@ -1062,6 +1099,17 @@ impl<'d> BookWriter<'d> {
             font_dict.insert(format!("CelsusF{face}").into_bytes(), Object::Ref(r));
         }
         resources.insert(b"Font".to_vec(), Object::Dict(font_dict));
+        if !forms.is_empty() {
+            let mut xobjects: Dict = self
+                .doc
+                .get_in(&resources, "XObject")
+                .and_then(|f| f.as_dict().cloned())
+                .unwrap_or_default();
+            for (name, form) in forms {
+                xobjects.insert(name, Object::Ref(form));
+            }
+            resources.insert(b"XObject".to_vec(), Object::Dict(xobjects));
+        }
         let Object::Dict(mut page_dict) = self.saver.get(page.id)? else {
             return Err(celsus_pdf::Error::Corrupt(
                 "page is not a dictionary".into(),

@@ -16,7 +16,7 @@ pub fn serialize(obj: &Object, out: &mut Vec<u8>) {
         Object::Null => out.extend_from_slice(b"null"),
         Object::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
         Object::Int(i) => out.extend_from_slice(i.to_string().as_bytes()),
-        Object::Real(r) => out.extend_from_slice(real(*r).as_bytes()),
+        Object::Real(r) => out.extend_from_slice(exact(*r).as_bytes()),
         Object::String(s) => {
             out.push(b'<');
             for b in s {
@@ -41,7 +41,22 @@ pub fn serialize(obj: &Object, out: &mut Vec<u8>) {
     }
 }
 
-/// A number with no exponent and no trailing zeros, as PDF requires.
+/// A number read from the file, written back as it was: the shortest digits that give it again. Rounding it
+/// would move what depends on it exactly, as the step of a tiling pattern, whose tiles then drift apart.
+pub fn exact(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".into();
+    }
+    if v == 0.0 {
+        return "0".into();
+    }
+    // Display never uses an exponent; a whole number keeps no ".0".
+    let s = format!("{v}");
+    s.strip_suffix(".0").map(str::to_owned).unwrap_or(s)
+}
+
+/// A number with no exponent and no trailing zeros, as PDF requires, rounded to what can be seen: for numbers
+/// worked out here, where the last digits are noise.
 pub fn real(v: f64) -> String {
     if !v.is_finite() {
         return "0".into();
@@ -339,5 +354,9 @@ mod tests {
         assert_eq!(real(0.30000001), "0.3");
         assert_eq!(real(-0.00001), "0");
         assert_eq!(real(12.0), "12");
+        assert_eq!(exact(2.98883), "2.98883");
+        assert_eq!(exact(0.0000012), "0.0000012");
+        assert_eq!(exact(-3.0), "-3");
+        assert_eq!(exact(-0.0), "0");
     }
 }
