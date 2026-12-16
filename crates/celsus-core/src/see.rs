@@ -774,6 +774,9 @@ impl Picture {
     /// The colour around `r`, if the paper there is of one colour: what the place of a body is to be painted
     /// with once the body has been moved away.
     pub fn paper_around(&self, r: &Rect) -> Option<[u8; 3]> {
+        if let Some(band) = self.band_under(r) {
+            return Some(band);
+        }
         let (middle, ring) = self.ring(r)?;
         let same = ring
             .iter()
@@ -785,7 +788,44 @@ impl Picture {
     /// The colour of the paper next to `r`, even where it is not of one colour: what covers words on paper that
     /// has a grain, a stain or a shadow.
     pub fn paper_near(&self, r: &Rect) -> [u8; 3] {
-        self.ring(r).map_or(self.paper, |(middle, _)| middle)
+        self.band_under(r)
+            .unwrap_or_else(|| self.ring(r).map_or(self.paper, |(middle, _)| middle))
+    }
+
+    /// The colour of a dark band no larger than the words on it (light letters on a black bar, say): where the
+    /// middle third of the rows of `r` is mostly dark, which letters on paper never make it, its ground is the
+    /// middle of those dark pixels.
+    fn band_under(&self, r: &Rect) -> Option<[u8; 3]> {
+        let (x0, y0, x1, y1) = self.pixels(r);
+        let (m0, m1) = (
+            y0 + (y1 - y0) / 3,
+            (y0 + (y1 - y0) * 2 / 3).max(y0 + (y1 - y0) / 3 + 1),
+        );
+        let mut dark: Vec<[u8; 3]> = Vec::new();
+        let (mut all, mut lit) = (0usize, 0usize);
+        for y in m0..m1.min(self.height) {
+            for x in x0..x1.min(self.width) {
+                let i = (y * self.width + x) * 3;
+                let p = [self.rgb[i], self.rgb[i + 1], self.rgb[i + 2]];
+                all += 1;
+                let light =
+                    (u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000;
+                if light < 100 {
+                    dark.push(p);
+                } else if light > 150 {
+                    lit += 1;
+                }
+            }
+        }
+        // A band carries words, light ones; a dark box with nothing light in it is a figure.
+        if all < 16 || dark.len() * 100 <= all * 65 || lit * 100 < all * 5 {
+            return None;
+        }
+        Some([0, 1, 2].map(|c| {
+            let mut v: Vec<u8> = dark.iter().map(|p| p[c]).collect();
+            v.sort_unstable();
+            v[v.len() / 2]
+        }))
     }
 
     /// The colour of the ink inside `r`: the pixels that stand furthest from the paper next to it.

@@ -37,6 +37,9 @@ pub struct Item<'a> {
     /// The translation must not go lower than its original did: what lies under it on the page is not known.
     /// So it is with text on a scanned page, where a figure is part of the picture and nothing says where.
     pub confined: bool,
+    /// The translation stays within the box of its original, no wider and no lower: the ground past it is not
+    /// the ground it stands on.
+    pub boxed: bool,
 }
 
 /// Whether the translation of `block` opens with a large initial again.
@@ -147,6 +150,12 @@ const PER_ENTRY: &[(f32, f32)] = &[
     (0.92, MIN_SCALE),
 ];
 
+/// What a label or the entries of a list try, on one line each, when nothing else left room for them, before
+/// their original is kept: a smaller size reads better than text left untranslated. (squeeze, scale)
+const LAST_RESORT: &[(f32, f32)] = &[(0.9, 0.66), (0.88, 0.62), (0.88, 0.58), (0.86, 0.55)];
+/// No last resort goes under this size, in points.
+const LAST_RESORT_SIZE: f32 = 4.5;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     /// One line: a heading, a label, a table cell.
@@ -250,6 +259,9 @@ struct State {
     /// 0: free. 1: no wider than the original. 2: also no lower.
     restrict: Vec<u8>,
     kept: Vec<bool>,
+    /// Labels and entries that found no room at any usual size: they are tried once more at the last resort
+    /// sizes before their original is kept.
+    small: Vec<bool>,
     /// Bodies that stay where they are.
     held: Vec<bool>,
     /// The bottom margin may be used further than usual.
@@ -322,6 +334,7 @@ pub fn solve_among(
                 it.block.lines.is_empty() || !(s > 0.0 && s < 2000.0) || it.text.trim().is_empty()
             })
             .collect(),
+        small: vec![false; n],
         held: bodies.iter().map(|b| !b.movable).collect(),
         deep: false,
         apart: Vec::new(),
@@ -335,7 +348,14 @@ pub fn solve_among(
             Err(Change::Deep) => state.deep = true,
             Err(Change::Apart(a, b)) => state.apart.push((a, b)),
             Err(Change::Hold(b)) => state.held[b] = true,
-            Err(Change::Keep(i)) => state.kept[i] = true,
+            Err(Change::Keep(i)) => {
+                if state.small[i] {
+                    state.kept[i] = true;
+                } else {
+                    state.small[i] = true;
+                    cache.retain(|k, _| k.0 != i);
+                }
+            }
             Err(Change::Restrict(i)) => {
                 if state.restrict[i] >= 2 {
                     state.kept[i] = true;
@@ -746,7 +766,7 @@ fn build(
             lim_l = lim_l.max(bodies[k].rect.x0.min(r.x0));
             lim_r = lim_r.min(bodies[k].rect.x1.max(r.x1));
         }
-        if state.restrict[i] >= 1 {
+        if state.restrict[i] >= 1 || it.boxed {
             (lim_l, lim_r) = (r.x0, r.x1);
         } else if kind == Kind::Running {
             // A paragraph keeps its measure. A ragged one may use the measure of the column it stands in.
@@ -864,7 +884,7 @@ fn build(
             .any(|f| block_of.get(&f.id).copied() == ride && same_row(f, b));
         // A block that has to stay in its place does not go lower than its original did. It may still take the
         // empty room beside it, as any heading may.
-        if state.restrict[i] >= 2 || it.confined {
+        if state.restrict[i] >= 2 || it.confined || it.boxed {
             anchored = true;
             lower(r.y1 + size0 * 0.25, &mut floor);
         }
@@ -1121,7 +1141,7 @@ fn build(
         .collect();
     for i in ids {
         if i < n {
-            let fixed = fixed_shape(&items[i], nodes[i].as_ref().unwrap());
+            let fixed = fixed_shape(&items[i], nodes[i].as_ref().unwrap(), state.small[i]);
             nodes[i].as_mut().unwrap().fixed = fixed;
         }
         nodes[i].as_mut().unwrap().follows = follows[i];
@@ -1169,9 +1189,18 @@ fn smallest(size0: f32) -> f32 {
     (size0 * MIN_SCALE).max(MIN_SIZE).min(size0)
 }
 
+/// The floor for a size tried at `scale`: the usual one, or for the last resort sizes a lower one.
+fn floor_at(size0: f32, scale: f32) -> f32 {
+    if scale >= MIN_SCALE {
+        smallest(size0)
+    } else {
+        (size0 * scale).max(LAST_RESORT_SIZE).min(size0)
+    }
+}
+
 /// A single line that still fits on one line, or entries that still fit on one line each: they keep the
 /// baselines of the original and so need no room of their own.
-fn fixed_shape(item: &Item, node: &Node) -> Option<Shape> {
+fn fixed_shape(item: &Item, node: &Node, last_resort: bool) -> Option<Shape> {
     let m = item.measure;
     let width = node.width();
     let shape = |lines: Vec<(String, f32, f32)>, squeeze: f32, size: f32| Shape {
@@ -1192,16 +1221,26 @@ fn fixed_shape(item: &Item, node: &Node) -> Option<Shape> {
             } else {
                 ONE_LINE
             };
+            let tries: Vec<(f32, f32)> = if last_resort && !item.companion {
+                tries.iter().chain(LAST_RESORT).copied().collect()
+            } else {
+                tries.to_vec()
+            };
             tries.iter().find_map(|&(squeeze, scale)| {
-                let size = (node.size0 * scale).max(smallest(node.size0));
+                let size = (node.size0 * scale).max(floor_at(node.size0, scale));
                 (m.width(&text, size) * squeeze <= width + 0.05)
                     .then(|| shape(vec![(text.clone(), 0.0, 0.0)], squeeze, size))
             })
         }
         Kind::Entries => {
             let e = entries(item, node)?;
-            PER_ENTRY.iter().find_map(|&(squeeze, scale)| {
-                let size = (node.size0 * scale).max(smallest(node.size0));
+            let tries: Vec<(f32, f32)> = if last_resort {
+                PER_ENTRY.iter().chain(LAST_RESORT).copied().collect()
+            } else {
+                PER_ENTRY.to_vec()
+            };
+            tries.iter().find_map(|&(squeeze, scale)| {
+                let size = (node.size0 * scale).max(floor_at(node.size0, scale));
                 let lines: Vec<(String, f32, f32)> = e
                     .iter()
                     .enumerate()
@@ -1887,6 +1926,7 @@ mod tests {
                 companion: false,
                 initial: None,
                 confined: false,
+                boxed: false,
             })
             .collect();
         solve(layout, &[], &items, false)
@@ -1992,6 +2032,7 @@ mod tests {
                 companion: false,
                 initial: None,
                 confined: false,
+                boxed: false,
             })
             .collect();
         let obstacles: Vec<Rect> = bodies.iter().map(|b| b.rect).collect();

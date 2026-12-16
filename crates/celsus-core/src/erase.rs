@@ -168,7 +168,82 @@ pub fn erase(pixels: &mut [u8], width: usize, height: usize, channels: usize, ar
         return;
     }
     sorted.sort_unstable();
-    let turned = sorted[sorted.len() / 2] < 100;
+    // A band no larger than the words on it leaves no ground around them to see; then the area itself says it,
+    // being mostly dark: letters, even heavy ones, cover well under two thirds of the middle of their line.
+    // The middle third of its rows is looked at, where letters are thickest and the room left above and below
+    // them does not count.
+    let (m0, m1) = (y0 + (y1 - y0) / 3, y0 + (y1 - y0) * 2 / 3);
+    let (mut within, mut dark_within) = (0usize, 0usize);
+    for (i, &l) in light.iter().enumerate() {
+        let (x, y) = (i % w + a0, i / w + b0);
+        if x >= x0 && x < x1 && y >= m0 && y < m1.max(m0 + 1) {
+            within += 1;
+            dark_within += usize::from(l < 100);
+        }
+    }
+    // And words on it: light pixels between its first and last dark column. A bar with nothing on it is ink.
+    let mid_rows = m0..m1.max(m0 + 1);
+    let dark_cols: Vec<usize> = (x0..x1.min(a0 + w))
+        .filter(|&x| {
+            mid_rows
+                .clone()
+                .any(|y| y < b0 + h && light[(y - b0) * w + (x - a0)] < 100)
+        })
+        .collect();
+    let lit = match (dark_cols.first(), dark_cols.last()) {
+        (Some(&l), Some(&r)) => {
+            let (mut all, mut lit) = (0usize, 0usize);
+            for y in mid_rows.clone().filter(|&y| y < b0 + h) {
+                for x in l..=r {
+                    all += 1;
+                    lit += usize::from(light[(y - b0) * w + (x - a0)] > 150);
+                }
+            }
+            all > 0 && lit * 100 >= all * 5
+        }
+        _ => false,
+    };
+    let band = within > 0 && dark_within * 100 > within * 65 && lit;
+    if band && sorted[sorted.len() / 2] >= 100 {
+        // The band is the area: it is laid down again in its own colour, the middle of its dark pixels, and
+        // the translation goes on it.
+        let mut colour = vec![0u8; channels];
+        for (c, slot) in colour.iter_mut().enumerate() {
+            let mut v: Vec<u8> = (0..w * h)
+                .filter(|&i| {
+                    let (x, y) = (i % w + a0, i / w + b0);
+                    x >= x0 && x < x1 && y >= y0 && y < y1 && light[i] < 100
+                })
+                .map(|i| pixels[at(i % w, i / w) + c])
+                .collect();
+            v.sort_unstable();
+            *slot = v.get(v.len() / 2).copied().unwrap_or(0);
+        }
+        // Only the band itself: the rows and columns of the area that are mostly dark, from the first to the
+        // last, so that the paper the area reaches past stays paper.
+        let dark_at = |x: usize, y: usize| light[(y - b0) * w + (x - a0)] < 100;
+        let (ye, xe) = (y1.min(b0 + h), x1.min(a0 + w));
+        let rows: Vec<usize> = (y0..ye)
+            .filter(|&y| (x0..xe).filter(|&x| dark_at(x, y)).count() * 2 > xe - x0)
+            .collect();
+        let cols: Vec<usize> = (x0..xe)
+            .filter(|&x| {
+                (m0..m1.max(m0 + 1)).filter(|&y| dark_at(x, y)).count() * 2 > m1.max(m0 + 1) - m0
+            })
+            .collect();
+        if let (Some(&top), Some(&bottom), Some(&left), Some(&right)) =
+            (rows.first(), rows.last(), cols.first(), cols.last())
+        {
+            for y in top..=bottom {
+                for x in left..=right {
+                    let i = (y * width + x) * channels;
+                    pixels[i..i + channels].copy_from_slice(&colour);
+                }
+            }
+        }
+        return;
+    }
+    let turned = sorted[sorted.len() / 2] < 100 || band;
     let light: Vec<u8> = if turned {
         light.iter().map(|l| 255 - l).collect()
     } else {
@@ -420,6 +495,31 @@ fn grow(mask: &[bool], w: usize, h: usize, by: usize) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_words_on_a_band_as_large_as_they_leave_the_band() {
+        // White paper; a black band from x 20 to 100, y 22 to 38, carrying light "letters" (bars two wide).
+        let (w, h) = (120, 60);
+        let mut pixels = vec![250u8; w * h];
+        for y in 22..38 {
+            for x in 20..100 {
+                pixels[y * w + x] = if (24..36).contains(&y) && (26..94).contains(&x) && x % 9 < 2 {
+                    240
+                } else {
+                    15
+                };
+            }
+        }
+        erase(&mut pixels, w, h, 1, [18, 20, 102, 40]);
+        // The band is whole again, in its own colour, and the paper past it is still paper.
+        for y in 22..38 {
+            for x in 20..100 {
+                assert!(pixels[y * w + x] < 40, "({x}, {y}): {}", pixels[y * w + x]);
+            }
+        }
+        assert_eq!(pixels[21 * w + 50], 250);
+        assert_eq!(pixels[30 * w + 10], 250);
+    }
 
     #[test]
     fn ink_is_taken_out_and_the_paper_kept() {

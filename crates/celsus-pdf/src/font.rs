@@ -340,25 +340,7 @@ impl Font {
             }
             self.simple_unicode[usize::from(code)] = text;
         }
-        // Names that are a letter or two and a number (`a97`, `g65`, `C101`), as TeX's bitmap fonts and some
-        // converters give them, stand for the code itself when every such name in the font carries its own
-        // code: then `a97` is "a". Where the numbers are anything else (glyph ids), they say nothing.
-        let numbered = |name: &[u8]| -> Option<u32> {
-            let letters = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
-            let digits = &name[letters..];
-            ((1..=2).contains(&letters)
-                && (2..=3).contains(&digits.len())
-                && digits.iter().all(u8::is_ascii_digit))
-            .then(|| std::str::from_utf8(digits).ok()?.parse().ok())
-            .flatten()
-        };
-        let numeric: Vec<(u8, u32)> = differences
-            .iter()
-            .filter(|(_, name)| glyph_name_to_unicode(name).is_none())
-            .filter_map(|(code, name)| Some((*code, numbered(name)?)))
-            .collect();
-        let codes_by_number =
-            numeric.len() >= 3 && numeric.iter().all(|(code, n)| u32::from(*code) == *n);
+        let codes_by_number = codes_by_number(&differences);
         for (code, name) in differences {
             let text = glyph_name_to_unicode(&name).or_else(|| {
                 (codes_by_number && (32..127).contains(&code) || codes_by_number && code >= 160)
@@ -556,6 +538,27 @@ fn cid_text_from_program(doc: &Document, cid_font: &Dict, program: &[u8]) -> Has
             .map(|(gid, c)| (u32::from(gid), c.to_string()))
             .collect(),
     }
+}
+
+/// Whether the glyph names of a font's encoding that are a letter or two and a number (`a97`, `g65`, `C101`), as
+/// TeX's bitmap fonts and some converters give them, stand for the code itself: so when every such name carries
+/// its own code, and then `a97` is "a". Where the numbers are anything else (glyph ids), they say nothing.
+fn codes_by_number(differences: &[(u8, Vec<u8>)]) -> bool {
+    let numbered = |name: &[u8]| -> Option<u32> {
+        let letters = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+        let digits = &name[letters..];
+        ((1..=2).contains(&letters)
+            && (2..=3).contains(&digits.len())
+            && digits.iter().all(u8::is_ascii_digit))
+        .then(|| std::str::from_utf8(digits).ok()?.parse().ok())
+        .flatten()
+    };
+    let numeric: Vec<(u8, u32)> = differences
+        .iter()
+        .filter(|(_, name)| glyph_name_to_unicode(name).is_none())
+        .filter_map(|(code, name)| Some((*code, numbered(name)?)))
+        .collect();
+    numeric.len() >= 3 && numeric.iter().all(|(code, n)| u32::from(*code) == *n)
 }
 
 /// A handful of letters of one width proves nothing about a font.
@@ -778,6 +781,31 @@ mod tex_tests {
         // Cut short, or not a font at all.
         assert_eq!(empty_glyph_width(&font[..60]), None);
         assert_eq!(empty_glyph_width(b"%PDF-1.4"), None);
+    }
+
+    #[test]
+    fn names_that_carry_their_code_read_as_it() {
+        let names = |list: &[(u8, &str)]| -> Vec<(u8, Vec<u8>)> {
+            list.iter()
+                .map(|(c, n)| (*c, n.as_bytes().to_vec()))
+                .collect()
+        };
+        // TeX's bitmap fonts: `a97` at code 97.
+        assert!(super::codes_by_number(&names(&[
+            (97, "a97"),
+            (98, "a98"),
+            (65, "a65"),
+            (44, "a44")
+        ])));
+        // Glyph ids: the numbers are not the codes.
+        assert!(!super::codes_by_number(&names(&[
+            (2, "g18"),
+            (3, "g152"),
+            (4, "g135"),
+            (5, "g148")
+        ])));
+        // Too few to tell.
+        assert!(!super::codes_by_number(&names(&[(97, "a97"), (98, "a98")])));
     }
 
     #[test]

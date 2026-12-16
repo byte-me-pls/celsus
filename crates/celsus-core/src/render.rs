@@ -534,6 +534,9 @@ impl<'d> BookWriter<'d> {
                         || bodies
                             .iter()
                             .any(|body| place::within(&body.rect, &e.block.rect))),
+                // Words of a colour of their own read off a scan, light words on a band among them, stay within
+                // their box: past it the ground is another.
+                boxed: extracted.scans.contains(&e.block.id) && e.colour.is_some(),
             })
             .collect();
         let solved = place::solve_among(layout, obstacles, &bodies, &items, rtl);
