@@ -52,6 +52,9 @@ pub struct Plan {
     /// The book's title, which helps the model choose the right sense of a word.
     pub title: String,
     pub provider: Provider,
+    /// The folder of the models that read scanned pages, if they were fetched. Without them a page that is only
+    /// a picture is left as it is.
+    pub reading_models: Option<String>,
 }
 
 /// Where a translation stands.
@@ -59,6 +62,8 @@ pub struct Plan {
 pub enum Stage {
     #[default]
     Running,
+    /// Reading the words off scanned pages, before they are translated.
+    Reading,
     /// The provider asked to wait, or failed and is being asked again.
     Waiting,
     /// Every page was gone through.
@@ -98,6 +103,11 @@ pub struct Progress {
     pub out_of_credit: bool,
     /// Why blocks were left in the original, the first hundred.
     pub left: Vec<LeftBlock>,
+    /// Pages that are only pictures and are being read, and how many of them are read.
+    pub scans: u32,
+    pub scans_read: u32,
+    /// Pages that are only pictures and were left as they are, for the models that read them are not there.
+    pub scans_unread: u32,
 }
 
 /// A translation that is running, or has ended. It runs on a thread of its own; the app asks how far it is.
@@ -271,8 +281,16 @@ fn translate(
     shared: &Mutex<Progress>,
     stop: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let doc = celsus_pdf::Document::open(&plan.source)
+    let file =
+        std::fs::read(&plan.source).map_err(|e| format!("could not open the document: {e}"))?;
+    let doc = celsus_pdf::Document::load(file.clone())
         .map_err(|e| format!("could not open the document: {e}"))?;
+    read_scans(plan, &file, &doc, shared, stop)?;
+    drop(file);
+    if stop.load(Ordering::Relaxed) {
+        lock(shared).stage = Stage::Stopped;
+        return Ok(());
+    }
     let fonts = fonts(plan, &to);
     if fonts.is_empty() {
         return Err("no fonts were found on this phone to write the translation in".into());
@@ -364,6 +382,41 @@ fn translate(
     } else {
         Stage::Done
     };
+    Ok(())
+}
+
+/// Read the words off the pages of `doc` that are only pictures, and lay them on it. What was read before is
+/// taken from beside the translations, so a page is read once.
+fn read_scans(
+    plan: &Plan,
+    file: &[u8],
+    doc: &celsus_pdf::Document,
+    shared: &Mutex<Progress>,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let mut scans = crate::ocr::Scans::open(Path::new(&plan.kept).with_extension("scans.json"));
+    let unread = scans.unread(doc);
+    let models = plan
+        .reading_models
+        .as_deref()
+        .map(Path::new)
+        .filter(|m| celsus_ocr::ready(m));
+    match models {
+        Some(models) if !unread.is_empty() => {
+            {
+                let mut now = lock(shared);
+                now.stage = Stage::Reading;
+                now.scans = unread.len() as u32;
+            }
+            scans.read(models, file, doc, &unread, || {
+                lock(shared).scans_read += 1;
+                !stop.load(Ordering::Relaxed)
+            })?;
+            lock(shared).stage = Stage::Running;
+        }
+        _ => lock(shared).scans_unread = unread.len() as u32,
+    }
+    scans.lay_on(doc);
     Ok(())
 }
 
@@ -575,6 +628,7 @@ mod tests {
             to: "tr".into(),
             title: "A book".into(),
             provider,
+            reading_models: None,
         }
     }
 
@@ -582,11 +636,11 @@ mod tests {
         let started = Instant::now();
         loop {
             let now = translation.progress();
-            if !matches!(now.stage, Stage::Running | Stage::Waiting) {
+            if !matches!(now.stage, Stage::Running | Stage::Waiting | Stage::Reading) {
                 return now;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(60),
+                started.elapsed() < Duration::from_secs(180),
                 "still {:?}",
                 now.stage
             );
@@ -634,6 +688,37 @@ mod tests {
             (again.stage, again.requests, again.blocks_translated),
             (Stage::Done, 0, 1)
         );
+        std::fs::remove_dir_all(desk).unwrap();
+    }
+
+    /// A page that is only a picture is read, then translated, and read once. Run with `CELSUS_TEST_OCR_MODELS`
+    /// set to the models' folder and `CELSUS_TEST_SCAN` to a PDF whose first page is a scan of printed text.
+    #[test]
+    fn a_scanned_page_is_read_and_then_translated() {
+        let var = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+        let (Some(fonts), Some(models), Some(scan)) = (
+            system_fonts(),
+            var("CELSUS_TEST_OCR_MODELS"),
+            var("CELSUS_TEST_SCAN"),
+        ) else {
+            return;
+        };
+        let desk = desk("scan");
+        std::fs::copy(scan, desk.join("book.pdf")).unwrap();
+        let test = test_provider().unwrap();
+        let mut plan = plan(&desk, &fonts, local(&test, &test.key, &test.model));
+
+        // Without the models the scan is left as it is, and said to be.
+        let unread = finish(&Translation::start(plan.clone()).unwrap());
+        assert!(unread.scans_unread >= 1 && unread.blocks_translated == 0);
+
+        plan.reading_models = Some(models);
+        let first = finish(&Translation::start(plan.clone()).unwrap());
+        assert_eq!(first.stage, Stage::Done, "{:?}", first.problem);
+        assert!(first.scans >= 1 && first.scans_read == first.scans);
+        assert!(first.blocks_translated > 0, "{first:?}");
+        let again = finish(&Translation::start(plan).unwrap());
+        assert_eq!((again.scans, again.requests), (0, 0));
         std::fs::remove_dir_all(desk).unwrap();
     }
 

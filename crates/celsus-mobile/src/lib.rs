@@ -6,9 +6,11 @@
 use std::sync::{Mutex, mpsc};
 
 mod draw;
+mod ocr;
 mod translate;
 
 pub use draw::{DrawnPage, PageDrawer};
+pub use ocr::{DownloadProgress, ModelDownload, reading_models_ready, reading_models_size};
 
 pub use translate::{
     LeftBlock, Plan, Probe, Progress, Provider, Reached, Stage, TestProvider, Translation,

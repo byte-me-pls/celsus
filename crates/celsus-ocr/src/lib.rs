@@ -152,6 +152,8 @@ pub fn download(dir: &Path, mut progress: impl FnMut(u64, u64) -> bool) -> Resul
 
 /// Lines read with less certainty than this are left out: what remains of a smudge or a drawing.
 const LEAST_CONFIDENCE: f32 = 0.5;
+/// A line in a box much taller than the page's lines is taken for type only when read with this certainty.
+const SURE_OF_SCRIBBLE: f32 = 0.8;
 /// Pages are drawn at about this many pixels an inch for reading, and never larger than `MOST_SIDE`.
 const DPI: f32 = 200.0;
 const MOST_SIDE: f32 = 2400.0;
@@ -175,6 +177,34 @@ impl Reader {
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Reader { engine })
+    }
+
+    /// Where a line read off a picture lies: its left and right, its middle from the top, and how tall it is. On
+    /// a page scanned askew a line's box is a tilted one; it is taken as tall as the line is, about its middle, and
+    /// not as tall as the upright box around it, which reaches into the lines above and below.
+    fn shape(r: &pure_onnx_ocr::OcrResult) -> Option<(f64, f64, f64, f64)> {
+        let pts: Vec<(f64, f64)> = r
+            .bounding_box
+            .exterior()
+            .points()
+            .map(|p| (p.x(), p.y()))
+            .collect();
+        let corners = &pts[..pts.len().min(4)];
+        if corners.len() < 4 {
+            return None;
+        }
+        let x0 = corners.iter().map(|p| p.0).fold(f64::MAX, f64::min);
+        let x1 = corners.iter().map(|p| p.0).fold(f64::MIN, f64::max);
+        let y0 = corners.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+        let y1 = corners.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+        let middle = corners.iter().map(|p| p.1).sum::<f64>() / 4.0;
+        // The corners go round the box from its top left: the two short sides are the line's height.
+        let side =
+            |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+        let (s1, s2) = (side(corners[0], corners[1]), side(corners[1], corners[2]));
+        let (s3, s4) = (side(corners[2], corners[3]), side(corners[3], corners[0]));
+        let thick = ((s1 + s3) / 2.0).min((s2 + s4) / 2.0).min(y1 - y0);
+        (x1 > x0 && thick > 0.0).then_some((x0, x1, middle, thick))
     }
 
     /// Read pages of the PDF `file`, given by number from 1 with their crop box (`[x0, y0, x1, y1]`, PDF points)
@@ -224,24 +254,27 @@ impl Reader {
                 .run_from_bytes(&png)
                 .map_err(|e| e.to_string())?;
             let (cx0, cy1) = (crop[0] as f32, crop[3] as f32);
+            // Signatures and scribbled notes are read as words, unsurely, in boxes taller than the page's lines:
+            // they are left in the picture as they are, not written out again in type.
+            let height = |r: &pure_onnx_ocr::OcrResult| Self::shape(r).map_or(0.0, |s| s.3);
+            let mut heights: Vec<f64> = found
+                .iter()
+                .filter(|r| r.confidence >= 0.9 && r.text.trim().chars().count() >= 4)
+                .map(height)
+                .collect();
+            heights.sort_by(f64::total_cmp);
+            let usual = heights.get(heights.len() / 2).copied();
+            let scribble = |r: &pure_onnx_ocr::OcrResult| {
+                usual.is_some_and(|u| r.confidence < SURE_OF_SCRIBBLE && height(r) > u * 1.6)
+            };
             let mut lines: Vec<ScanLine> = found
                 .into_iter()
                 .filter(|r| r.confidence >= LEAST_CONFIDENCE && !r.text.trim().is_empty())
+                .filter(|r| !scribble(r))
                 .filter_map(|r| {
-                    let pts: Vec<(f64, f64)> = r
-                        .bounding_box
-                        .exterior()
-                        .points()
-                        .map(|p| (p.x(), p.y()))
-                        .collect();
-                    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-                    for (x, y) in pts {
-                        x0 = x0.min(x);
-                        y0 = y0.min(y);
-                        x1 = x1.max(x);
-                        y1 = y1.max(y);
-                    }
-                    (x1 > x0 && y1 > y0).then(|| ScanLine {
+                    let (x0, x1, middle, thick) = Self::shape(&r)?;
+                    let (y0, y1) = (middle - thick / 2.0, middle + thick / 2.0);
+                    Some(ScanLine {
                         text: r.text.trim().to_owned(),
                         // Pixels from the top left to points from the bottom left.
                         bounds: [
