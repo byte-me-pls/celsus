@@ -1,8 +1,11 @@
 //! Rewrite the first pages of a PDF with stand-in translations and say where every block was, to check the
 //! layout of many files at once:
 //!
-//!     cargo run --release -p celsus-core --example stress -- in.pdf out.pdf blocks.json [--pages N]
-//!         [--fonts DIR] [--grow PERCENT]
+//!     cargo run --release -p celsus-ocr --example stress -- in.pdf out.pdf blocks.json [--pages N]
+//!         [--fonts DIR] [--grow PERCENT] [--ocr MODELS]
+//!
+//! With `--ocr`, pages that are only a scanned picture are read first with the OCR models in MODELS (the
+//! `ppocrv6-small` folder), as the app does.
 //!
 //! blocks.json lists, per page, its size and each block's box (top-left origin, points), whether it was
 //! protected and whether its translation was written, and what was kept and why. A page that panics is
@@ -67,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pages = 3usize;
     let mut fonts_dir = PathBuf::from("/usr/share/fonts/truetype");
     let mut grow = 20usize;
+    let mut ocr: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--pages" => pages = args.next().ok_or("--pages needs a number")?.parse()?,
@@ -77,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("--fonts needs a directory")?
             }
             "--grow" => grow = args.next().ok_or("--grow needs a percentage")?.parse()?,
+            "--ocr" => ocr = args.next().map(PathBuf::from),
             _ => files.push(PathBuf::from(a)),
         }
     }
@@ -91,6 +96,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let start = std::time::Instant::now();
     let doc = celsus_pdf::Document::open(&input)?;
     let all = doc.pages()?;
+    let mut read_by_ocr = Vec::new();
+    if let Some(models) = &ocr {
+        let scans: Vec<(usize, [f64; 4], i32)> = (1..=pages.min(all.len()))
+            .filter(|&n| celsus_core::extract::picture_only(&doc, &all[n - 1]))
+            .map(|n| (n, all[n - 1].crop_box, all[n - 1].rotate))
+            .collect();
+        if !scans.is_empty() {
+            let reader = celsus_ocr::Reader::open(models)?;
+            reader.read(&doc.data, &scans, |n, lines| {
+                read_by_ocr.push(json!({"page": n, "lines": lines.len()}));
+                doc.set_read_lines(n, lines);
+                true
+            })?;
+        }
+    }
     let mut writer = BookWriter::new(&doc, &fonts);
     let mut out_pages: Vec<Value> = Vec::new();
     for n in 1..=pages.min(all.len()) {
@@ -169,6 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &report,
         serde_json::to_vec(&json!({
             "pages_in_file": all.len(),
+            "ocr": read_by_ocr,
             "pages": out_pages,
             "written": finished,
             "problem": problem,
