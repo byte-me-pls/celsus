@@ -105,7 +105,7 @@ pub fn add_read_lines(content: &mut PageContent, lines: &[ScanLine]) {
             let ratio = (chars.len() >= 8).then(|| letter(line) / w);
             match ratio {
                 Some(r) if (0.8..=1.25).contains(&r) => h = u,
-                Some(r) => h = u * r.clamp(0.5, 3.0),
+                Some(r) => h = u * r.clamp(0.5, 8.0),
                 None if (0.75..=1.45).contains(&(h / u)) => h = u,
                 None => {}
             }

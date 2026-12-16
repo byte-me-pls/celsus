@@ -12,6 +12,7 @@ export type Route =
   | { name: 'folder'; folder: string }
   | { name: 'reader'; bookId: string }
   | { name: 'readerSettings' }
+  | { name: 'scans' }
   | { name: 'translate'; bookId: string }
   | { name: 'report'; jobId: string }
   | { name: 'plans' }

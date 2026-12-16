@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { languageName } from '../languages';
 import { useNav } from '../nav';
@@ -105,6 +105,14 @@ export function Report({ jobId }: { jobId: string }) {
             </Sub>
           )}
           {job.state === 'failed' && !!job.problem && <Sub style={[styles.aside, { color: amber }]}>{job.problem}</Sub>}
+          {!!job.scansUnread && (
+            <Pressable onPress={() => nav.push({ name: 'scans' })} accessibilityRole="button">
+              <Sub style={[styles.aside, { color: amber }]}>
+                {number(job.scansUnread)} {job.scansUnread === 1 ? 'page is a scan' : 'pages are scans'} with no text to
+                translate, and {job.scansUnread === 1 ? 'was' : 'were'} left as {job.scansUnread === 1 ? 'it was' : 'they were'}. Download the scan reader to read them, then translate again.
+              </Sub>
+            </Pressable>
+          )}
           {real.blocks.length > 0 && (
             <>
               <Cap>Blocks left in the original</Cap>

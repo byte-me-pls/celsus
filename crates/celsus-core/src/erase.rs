@@ -152,6 +152,28 @@ pub fn erase(pixels: &mut [u8], width: usize, height: usize, channels: usize, ar
             }
         })
         .collect();
+    // Words can be light on a dark ground (a band, a slide): then the ground is the paper, and what is lighter
+    // than it the ink. Which it is, the ground around the words says: large letters fill their own box. The
+    // picture is then looked at the other way up, so that the paper is always the lighter.
+    let mut sorted: Vec<u8> = (0..w * h)
+        .filter(|&i| {
+            let (x, y) = (i % w + a0, i / w + b0);
+            let rim = (line / 3).max(3);
+            let around = x + rim >= x0 && x < x1 + rim && y + rim >= y0 && y < y1 + rim;
+            around && !(x >= x0 && x < x1 && y >= y0 && y < y1)
+        })
+        .map(|i| light[i])
+        .collect();
+    if sorted.is_empty() {
+        return;
+    }
+    sorted.sort_unstable();
+    let turned = sorted[sorted.len() / 2] < 100;
+    let light: Vec<u8> = if turned {
+        light.iter().map(|l| 255 - l).collect()
+    } else {
+        light
+    };
     // The paper's level at each pixel: the lightest nearby, over a reach wider than a stroke, softened.
     let reach = (line / 5).max(2);
     let paper = blur(&most(&light, w, h, reach), w, h, reach);
@@ -166,7 +188,10 @@ pub fn erase(pixels: &mut [u8], width: usize, height: usize, channels: usize, ar
     let spread = below[below.len() * 3 / 4].saturating_sub(grain);
     let apart = grain
         .saturating_add(spread.saturating_mul(3))
-        .max(grain + 14);
+        .max(grain + 14)
+        // On a printed ground (a halftone) the grain is as strong as ink nearly; letters still stand far
+        // further from it.
+        .min(110);
     // Ink anywhere around, grown by the soft edge letters have: none of it is paper to fill from. What is taken
     // out is the ink inside the area.
     let dark: Vec<bool> = light
@@ -233,6 +258,66 @@ pub fn erase(pixels: &mut [u8], width: usize, height: usize, channels: usize, ar
             for c in 0..channels {
                 let grain = from.map_or(0.0, |j| value[j][c] - mean[j][c]);
                 pixels[p + c] = (mean[i][c] + grain).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    // Large letters on a printed ground (a halftone, a pattern) can leave much of themselves behind: the ground
+    // is no paper to fill from. Then the line is covered in the ground's mean colour, without grain.
+    let level = |p: usize| {
+        let l = if channels == 3 {
+            ((u32::from(pixels[p]) * 299
+                + u32::from(pixels[p + 1]) * 587
+                + u32::from(pixels[p + 2]) * 114)
+                / 1000) as u8
+        } else {
+            pixels[p]
+        };
+        if turned { 255 - l } else { l }
+    };
+    let (mut left, mut all) = (0usize, 0usize);
+    for y in y0 - b0..y1 - b0 {
+        for x in x0 - a0..x1 - a0 {
+            all += 1;
+            if paper[y * w + x].saturating_sub(level(at(x, y))) > apart {
+                left += 1;
+            }
+        }
+    }
+    if left * 25 > all {
+        // The ground just around the line, not further: a band can be narrow, with other paper past it.
+        let near = (line / 2).max(4);
+        let (n0, m0) = (
+            (x0 - a0).saturating_sub(near),
+            (y0 - b0).saturating_sub(near),
+        );
+        let (n1, m1) = ((x1 - a0 + near).min(w), (y1 - b0 + near).min(h));
+        let mut ground: [Vec<u8>; 3] = Default::default();
+        for y in m0..m1 {
+            for x in n0..n1 {
+                let inside = x >= x0 - a0 && x < x1 - a0 && y >= y0 - b0 && y < y1 - b0;
+                if inside || taint[y * w + x] {
+                    continue;
+                }
+                let p = at(x, y);
+                for c in 0..channels {
+                    ground[c].push(pixels[p + c]);
+                }
+            }
+        }
+        if ground[0].is_empty() {
+            return;
+        }
+        let colour: Vec<u8> = ground[..channels]
+            .iter_mut()
+            .map(|v| {
+                v.sort_unstable();
+                v[v.len() / 2]
+            })
+            .collect();
+        for y in y0 - b0..y1 - b0 {
+            for x in x0 - a0..x1 - a0 {
+                let p = at(x, y);
+                pixels[p..p + channels].copy_from_slice(&colour);
             }
         }
     }

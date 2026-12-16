@@ -154,6 +154,8 @@ impl<'d> BookWriter<'d> {
             companion: bool,
             /// The opening letters, set as a large initial.
             initial: String,
+            /// The colour to write in, where it is not the block's own.
+            colour: Option<u32>,
         }
         let mut entries: Vec<Entry> = Vec::new();
         for (id, text) in translations {
@@ -265,6 +267,7 @@ impl<'d> BookWriter<'d> {
                 chains,
                 companion: false,
                 initial,
+                colour: None,
             });
         }
         let translated = entries.len();
@@ -312,6 +315,7 @@ impl<'d> BookWriter<'d> {
                 chains: vec![chain],
                 companion: true,
                 initial: String::new(),
+                colour: None,
             });
         }
 
@@ -393,6 +397,29 @@ impl<'d> BookWriter<'d> {
                 .map(|c| real(f64::from(c) / 255.0))
                 .join(" ")
         };
+        // The words of a scan read off its picture are of no colour: they take the colour of the ink they stand
+        // for where it is not the usual dark on light, so that light words on a dark band, or a stamp in red,
+        // are written so again.
+        if let Some(picture) = &picture {
+            let light = |c: [u8; 3]| {
+                (u32::from(c[0]) * 299 + u32::from(c[1]) * 587 + u32::from(c[2]) * 114) / 1000
+            };
+            for e in entries.iter_mut() {
+                if !extracted.scans.contains(&e.block.id) {
+                    continue;
+                }
+                let r = e.block.rect;
+                let Some(ink) = picture.ink_in(&r) else {
+                    continue;
+                };
+                let paper = picture.paper_near(&r);
+                let coloured = ink.iter().max().unwrap_or(&0) - ink.iter().min().unwrap_or(&0) > 70;
+                if light(paper) < 110 && light(ink) > light(paper) + 60 || coloured {
+                    e.colour =
+                        Some(u32::from(ink[0]) << 16 | u32::from(ink[1]) << 8 | u32::from(ink[2]));
+                }
+            }
+        }
         // A face can look heavy and say it is regular: a display face drawn heavy is made that way and named
         // for nothing else. What the picture shows decides, and the translation is set in bold.
         if let Some(picture) = &picture {
@@ -546,6 +573,7 @@ impl<'d> BookWriter<'d> {
         for (k, ((entry, shaper), placed)) in entries.iter().zip(&shapers).zip(&placed).enumerate()
         {
             let b = entry.block;
+            let own = entry.colour.unwrap_or(b.style.color);
             let line0 = first_line;
             first_line += b.lines.len();
             let carried = solved.carried[k];
@@ -637,7 +665,7 @@ impl<'d> BookWriter<'d> {
                 [(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF]
                     .map(|v| real(f64::from(v) / 255.0 * darker))
             };
-            let rgb = ink(b.style.color);
+            let rgb = ink(own);
             // Inserted right after an operator: start on a new line so the two never run together.
             let mut draw = String::from("\nq ");
             if let Some((_, ctm, _)) = &at
@@ -739,7 +767,7 @@ impl<'d> BookWriter<'d> {
                 draw.push_str("2 Tr\n");
             }
             // Words set apart inside the block may have a colour of their own.
-            let mut colour = b.style.color;
+            let mut colour = own;
             for line in &placed.lines {
                 // Each stretch of the line in the fonts of its style.
                 let shaped: Vec<_> = inline::pieces(&line.text)
@@ -769,7 +797,7 @@ impl<'d> BookWriter<'d> {
                     let wanted = style
                         .checked_sub(1)
                         .and_then(|k| b.inline.get(k))
-                        .map_or(b.style.color, |s| s.color);
+                        .map_or(own, |s| s.color);
                     if wanted != colour && !piece.runs.is_empty() {
                         colour = wanted;
                         let c = ink(colour).join(" ");

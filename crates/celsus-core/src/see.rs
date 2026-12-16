@@ -788,6 +788,27 @@ impl Picture {
         self.ring(r).map_or(self.paper, |(middle, _)| middle)
     }
 
+    /// The colour of the ink inside `r`: the pixels that stand furthest from the paper next to it.
+    pub fn ink_in(&self, r: &Rect) -> Option<[u8; 3]> {
+        let paper = self.paper_near(r);
+        let (x0, y0, x1, y1) = self.pixels(r);
+        let mut inks: Vec<(u8, [u8; 3])> = Vec::new();
+        for y in y0..y1.min(self.height) {
+            for x in x0..x1.min(self.width) {
+                let i = (y * self.width + x) * 3;
+                let p = [self.rgb[i], self.rgb[i + 1], self.rgb[i + 2]];
+                inks.push((apart(p, paper), p));
+            }
+        }
+        inks.sort_unstable_by_key(|(d, _)| std::cmp::Reverse(*d));
+        let most = &inks[..inks.len().div_ceil(10)];
+        if most.first().is_none_or(|(d, _)| *d <= self.apart) {
+            return None;
+        }
+        let n = most.len() as u32;
+        Some([0, 1, 2].map(|c| (most.iter().map(|(_, p)| u32::from(p[c])).sum::<u32>() / n) as u8))
+    }
+
     /// The pixels in a ring around `r`, and their middle colour. None where the ring is empty, past the picture.
     fn ring(&self, r: &Rect) -> Option<([u8; 3], Vec<[u8; 3]>)> {
         let (x0, y0, x1, y1) = self.pixels(r);

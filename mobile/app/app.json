@@ -42,6 +42,14 @@
           "barcodeScannerEnabled": false
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Celsus opens a photo of a page you choose, to translate it.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-secure-store",
       "expo-font"
     ]

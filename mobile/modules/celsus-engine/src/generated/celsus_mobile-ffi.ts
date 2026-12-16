@@ -272,6 +272,16 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_celsus_mobile_fn_clone_modeldownload": {
+      args: [FfiType.Handle],
+      ret: FfiType.Handle,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_free_modeldownload": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_celsus_mobile_fn_clone_pagedrawer": {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
@@ -312,6 +322,26 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_celsus_mobile_fn_func_photos_to_pdf": {
+      args: [FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.UInt32,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_func_reading_models_ready": {
+      args: [FfiType.RustBuffer],
+      ret: FfiType.Int8,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_func_reading_models_size": {
+      args: [],
+      ret: FfiType.UInt64,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_func_straighten_photo": {
+      args: [FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_celsus_mobile_fn_func_test_provider": {
       args: [],
       ret: FfiType.RustBuffer,
@@ -334,6 +364,21 @@ const DEFINITIONS = {
     },
     "uniffi_celsus_mobile_fn_method_book_page_text": {
       args: [FfiType.Handle, FfiType.UInt32],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_constructor_modeldownload_start": {
+      args: [FfiType.RustBuffer],
+      ret: FfiType.Handle,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_method_modeldownload_cancel": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_celsus_mobile_fn_method_modeldownload_progress": {
+      args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -397,6 +442,26 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_celsus_mobile_checksum_func_photos_to_pdf": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_func_reading_models_ready": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_func_reading_models_size": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_func_straighten_photo": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_celsus_mobile_checksum_func_test_provider": {
       args: [],
       ret: FfiType.UInt16,
@@ -418,6 +483,21 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_celsus_mobile_checksum_method_book_page_text": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_constructor_modeldownload_start": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_modeldownload_cancel": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_celsus_mobile_checksum_method_modeldownload_progress": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -543,6 +623,8 @@ interface NativeModuleInterface {
     ffi_celsus_mobile_rust_future_free_void(handle: bigint): void;
     uniffi_celsus_mobile_fn_clone_book(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_free_book(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_celsus_mobile_fn_clone_modeldownload(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_celsus_mobile_fn_free_modeldownload(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_clone_pagedrawer(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_free_pagedrawer(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_clone_probe(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
@@ -551,11 +633,18 @@ interface NativeModuleInterface {
     uniffi_celsus_mobile_fn_free_translation(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_func_check_address(address: Uint8Array, localNetwork: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_func_engine_version(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_celsus_mobile_fn_func_photos_to_pdf(pages: Uint8Array, output: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_celsus_mobile_fn_func_reading_models_ready(folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_celsus_mobile_fn_func_reading_models_size(uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_celsus_mobile_fn_func_straighten_photo(source: Uint8Array, output: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_func_test_provider(uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_constructor_book_open(path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_method_book_page_count(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_celsus_mobile_fn_method_book_page_summary(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_method_book_page_text(uniffiSelf: bigint, number: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_celsus_mobile_fn_constructor_modeldownload_start(folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_celsus_mobile_fn_method_modeldownload_cancel(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_celsus_mobile_fn_method_modeldownload_progress(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_celsus_mobile_fn_constructor_pagedrawer_open(path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_celsus_mobile_fn_method_pagedrawer_draw(uniffiSelf: bigint, number: number, width: number, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_celsus_mobile_fn_method_pagedrawer_drawn(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -568,11 +657,18 @@ interface NativeModuleInterface {
     ffi_celsus_mobile_uniffi_contract_version(): number;
     uniffi_celsus_mobile_checksum_func_check_address(): number;
     uniffi_celsus_mobile_checksum_func_engine_version(): number;
+    uniffi_celsus_mobile_checksum_func_photos_to_pdf(): number;
+    uniffi_celsus_mobile_checksum_func_reading_models_ready(): number;
+    uniffi_celsus_mobile_checksum_func_reading_models_size(): number;
+    uniffi_celsus_mobile_checksum_func_straighten_photo(): number;
     uniffi_celsus_mobile_checksum_func_test_provider(): number;
     uniffi_celsus_mobile_checksum_constructor_book_open(): number;
     uniffi_celsus_mobile_checksum_method_book_page_count(): number;
     uniffi_celsus_mobile_checksum_method_book_page_summary(): number;
     uniffi_celsus_mobile_checksum_method_book_page_text(): number;
+    uniffi_celsus_mobile_checksum_constructor_modeldownload_start(): number;
+    uniffi_celsus_mobile_checksum_method_modeldownload_cancel(): number;
+    uniffi_celsus_mobile_checksum_method_modeldownload_progress(): number;
     uniffi_celsus_mobile_checksum_constructor_pagedrawer_open(): number;
     uniffi_celsus_mobile_checksum_method_pagedrawer_draw(): number;
     uniffi_celsus_mobile_checksum_method_pagedrawer_drawn(): number;

@@ -93,6 +93,10 @@ export type Job = {
   state: 'running' | 'paused' | 'done' | 'failed';
   /** While running: seconds until the provider is asked again. */
   waiting?: number;
+  /** While running: scanned pages being read before they are translated. */
+  reading?: { done: number; of: number };
+  /** Scanned pages left as they are, for the models that read them are not on the phone. */
+  scansUnread?: number;
   /** For a failed one: why. */
   problem?: string;
   when?: string;

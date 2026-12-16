@@ -20,6 +20,7 @@ import { Plans } from './src/screens/Plans';
 import { Queue } from './src/screens/Queue';
 import { Reader } from './src/screens/Reader';
 import { ReaderSettings } from './src/screens/ReaderSettings';
+import { Scans } from './src/screens/Scans';
 import { Report } from './src/screens/Report';
 import { Search } from './src/screens/Search';
 import { SignIn } from './src/screens/SignIn';
@@ -48,6 +49,8 @@ function Shown({ route }: { route: Route }) {
       return <Reader bookId={route.bookId} />;
     case 'readerSettings':
       return <ReaderSettings />;
+    case 'scans':
+      return <Scans />;
     case 'translate':
       return <Translate bookId={route.bookId} />;
     case 'report':

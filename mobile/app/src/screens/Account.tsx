@@ -10,6 +10,7 @@ import { colors, fonts } from '../theme';
 import { Card, Row, Screen, Sub, Toggle, number, text, useNotBuilt } from '../ui';
 import { hasOwnKey } from '../provider';
 import { offered, pagesOf } from '../service';
+import { useReadingModels } from '../reading';
 
 /** The engine is native code; if it cannot answer, the About text says so rather than breaking the tab. */
 function version(): string | null {
@@ -58,6 +59,7 @@ export function Account() {
   }, []);
 
   const engine = version();
+  const scans = useReadingModels();
 
   return (
     <>
@@ -137,6 +139,12 @@ export function Account() {
             onPress={() => nav.push({ name: 'languages' })}
           />
           <Row label="Reading settings" chevron onPress={() => nav.push({ name: 'readerSettings' })} />
+          <Row
+            label="Scanned pages"
+            end={scans.ready ? 'Ready' : scans.fetching ? 'Downloading' : 'Off'}
+            chevron
+            onPress={() => nav.push({ name: 'scans' })}
+          />
           <Row label="App language" end="English" chevron onPress={() => say('Choosing another app language')} />
           <Section
             label="What is sent, what stays on your phone"

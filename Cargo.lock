@@ -862,8 +862,10 @@ name = "celsus-mobile"
 version = "0.2611.11"
 dependencies = [
  "celsus-core",
+ "celsus-ocr",
  "celsus-pdf",
  "celsus-testapi",
+ "image",
  "serde_json",
  "thiserror 2.0.21",
  "uniffi",
@@ -878,6 +880,7 @@ dependencies = [
  "celsus-store",
  "hayro",
  "pure-onnx-ocr",
+ "serde_json",
  "sha2 0.10.9",
  "ureq",
 ]

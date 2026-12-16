@@ -59,6 +59,70 @@ export function engineVersion(): string {
     }
 
 /**
+ * Lay the JPEG files `pages` one after another in a new PDF at `output`. Gives the number of pages.
+ */
+export function photosToPdf(pages: Array<string>, output: string): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_photos_to_pdf(
+        FfiConverterSequenceString.lower(pages, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(output, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+
+/**
+ * Whether the models are in `folder`, whole.
+ */
+export function readingModelsReady(folder: string): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_reading_models_ready(
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+
+/**
+ * How much fetching the models takes, in bytes.
+ */
+export function readingModelsSize(): bigint {
+    return FfiConverterUInt64.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_reading_models_size(
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+
+/**
+ * Straighten the photo at `source` and write it to `output`, a JPEG file.
+ */
+export function straightenPhoto(source: string, output: string): Straightened /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeEngineError.lift.bind(FfiConverterTypeEngineError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_func_straighten_photo(
+        FfiConverterString.lower(source, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(output, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeStraightened.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
  * Start the test provider inside the app, or give the one already started. It stands in for a real provider
  * so that translating can be tried without an account: it gives the text back with accents on its vowels. It
  * listens on this phone alone, on a port and with a key made anew each time the app starts.
@@ -209,6 +273,63 @@ const FfiConverterTypeBlockText = (() => {
              FfiConverterBool.allocationSize(value.bold) +
              FfiConverterBool.allocationSize(value.italic) +
              FfiConverterBool.allocationSize(value.centered);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * How far fetching the models has got.
+ */
+export type DownloadProgress = {
+    done: bigint,
+    total: bigint,
+    /**
+     * It ended: the models are there, or `problem` says why not.
+     */
+    finished: boolean,
+    problem?: string
+}
+
+/**
+ * Generated factory for {@link DownloadProgress} record objects.
+ */
+export const DownloadProgress = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DownloadProgress, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DownloadProgress>,
+    });
+})();
+
+const FfiConverterTypeDownloadProgress = (() => {
+    type TypeName = DownloadProgress;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                done: FfiConverterUInt64.readFromCursor(c), 
+                total: FfiConverterUInt64.readFromCursor(c), 
+                finished: FfiConverterBool.readFromCursor(c), 
+                problem: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt64.writeIntoCursor(value.done, c);
+            FfiConverterUInt64.writeIntoCursor(value.total, c);
+            FfiConverterBool.writeIntoCursor(value.finished, c);
+            FfiConverterOptionalString.writeIntoCursor(value.problem, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt64.allocationSize(value.done) +
+             FfiConverterUInt64.allocationSize(value.total) +
+             FfiConverterBool.allocationSize(value.finished) +
+             FfiConverterOptionalString.allocationSize(value.problem);
             
         }
     };
@@ -547,7 +668,12 @@ export type Plan = {
      * The book's title, which helps the model choose the right sense of a word.
      */
     title: string,
-    provider: Provider
+    provider: Provider,
+    /**
+     * The folder of the models that read scanned pages, if they were fetched. Without them a page that is only
+     * a picture is left as it is.
+     */
+    readingModels?: string
 }
 
 /**
@@ -578,7 +704,8 @@ const FfiConverterTypePlan = (() => {
                 spareFonts: FfiConverterOptionalString.readFromCursor(c), 
                 to: FfiConverterString.readFromCursor(c), 
                 title: FfiConverterString.readFromCursor(c), 
-                provider: FfiConverterTypeProvider.readFromCursor(c)
+                provider: FfiConverterTypeProvider.readFromCursor(c), 
+                readingModels: FfiConverterOptionalString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -590,6 +717,7 @@ const FfiConverterTypePlan = (() => {
             FfiConverterString.writeIntoCursor(value.to, c);
             FfiConverterString.writeIntoCursor(value.title, c);
             FfiConverterTypeProvider.writeIntoCursor(value.provider, c);
+            FfiConverterOptionalString.writeIntoCursor(value.readingModels, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.source) +
@@ -599,7 +727,8 @@ const FfiConverterTypePlan = (() => {
              FfiConverterOptionalString.allocationSize(value.spareFonts) +
              FfiConverterString.allocationSize(value.to) +
              FfiConverterString.allocationSize(value.title) +
-             FfiConverterTypeProvider.allocationSize(value.provider);
+             FfiConverterTypeProvider.allocationSize(value.provider) +
+             FfiConverterOptionalString.allocationSize(value.readingModels);
             
         }
     };
@@ -611,6 +740,10 @@ const FfiConverterTypePlan = (() => {
  */
 export enum Stage {
     Running,
+    /**
+     * Reading the words off scanned pages, before they are translated.
+     */
+    Reading,
     /**
      * The provider asked to wait, or failed and is being asked again.
      */
@@ -635,20 +768,22 @@ const FfiConverterTypeStage = (() => {
         readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return Stage.Running;
-                case 2: return Stage.Waiting;
-                case 3: return Stage.Done;
-                case 4: return Stage.Stopped;
-                case 5: return Stage.Failed;
+                case 2: return Stage.Reading;
+                case 3: return Stage.Waiting;
+                case 4: return Stage.Done;
+                case 5: return Stage.Stopped;
+                case 6: return Stage.Failed;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case Stage.Running: return c.writeI32(1);
-                case Stage.Waiting: return c.writeI32(2);
-                case Stage.Done: return c.writeI32(3);
-                case Stage.Stopped: return c.writeI32(4);
-                case Stage.Failed: return c.writeI32(5);
+                case Stage.Reading: return c.writeI32(2);
+                case Stage.Waiting: return c.writeI32(3);
+                case Stage.Done: return c.writeI32(4);
+                case Stage.Stopped: return c.writeI32(5);
+                case Stage.Failed: return c.writeI32(6);
             }
         }
         allocationSize(value: TypeName): number {
@@ -692,7 +827,16 @@ export type Progress = {
     /**
      * Why blocks were left in the original, the first hundred.
      */
-    left: Array<LeftBlock>
+    left: Array<LeftBlock>,
+    /**
+     * Pages that are only pictures and are being read, and how many of them are read.
+     */
+    scans: number,
+    scansRead: number,
+    /**
+     * Pages that are only pictures and were left as they are, for the models that read them are not there.
+     */
+    scansUnread: number
 }
 
 /**
@@ -728,7 +872,10 @@ const FfiConverterTypeProgress = (() => {
                 written: FfiConverterBool.readFromCursor(c), 
                 problem: FfiConverterOptionalString.readFromCursor(c), 
                 outOfCredit: FfiConverterBool.readFromCursor(c), 
-                left: FfiConverterSequenceTypeLeftBlock.readFromCursor(c)
+                left: FfiConverterSequenceTypeLeftBlock.readFromCursor(c), 
+                scans: FfiConverterUInt32.readFromCursor(c), 
+                scansRead: FfiConverterUInt32.readFromCursor(c), 
+                scansUnread: FfiConverterUInt32.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -745,6 +892,9 @@ const FfiConverterTypeProgress = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.problem, c);
             FfiConverterBool.writeIntoCursor(value.outOfCredit, c);
             FfiConverterSequenceTypeLeftBlock.writeIntoCursor(value.left, c);
+            FfiConverterUInt32.writeIntoCursor(value.scans, c);
+            FfiConverterUInt32.writeIntoCursor(value.scansRead, c);
+            FfiConverterUInt32.writeIntoCursor(value.scansUnread, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterTypeStage.allocationSize(value.stage) +
@@ -759,7 +909,10 @@ const FfiConverterTypeProgress = (() => {
              FfiConverterBool.allocationSize(value.written) +
              FfiConverterOptionalString.allocationSize(value.problem) +
              FfiConverterBool.allocationSize(value.outOfCredit) +
-             FfiConverterSequenceTypeLeftBlock.allocationSize(value.left);
+             FfiConverterSequenceTypeLeftBlock.allocationSize(value.left) +
+             FfiConverterUInt32.allocationSize(value.scans) +
+             FfiConverterUInt32.allocationSize(value.scansRead) +
+             FfiConverterUInt32.allocationSize(value.scansUnread);
             
         }
     };
@@ -809,6 +962,59 @@ const FfiConverterTypeReached = (() => {
         allocationSize(value: TypeName): number {
             return FfiConverterBool.allocationSize(value.ok) +
              FfiConverterString.allocationSize(value.message);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A photo, straightened.
+ */
+export type Straightened = {
+    width: number,
+    height: number,
+    /**
+     * The page was found in the photo and cut out of it; otherwise the photo was kept whole.
+     */
+    found: boolean
+}
+
+/**
+ * Generated factory for {@link Straightened} record objects.
+ */
+export const Straightened = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Straightened, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Straightened>,
+    });
+})();
+
+const FfiConverterTypeStraightened = (() => {
+    type TypeName = Straightened;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                width: FfiConverterUInt32.readFromCursor(c), 
+                height: FfiConverterUInt32.readFromCursor(c), 
+                found: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.width, c);
+            FfiConverterUInt32.writeIntoCursor(value.height, c);
+            FfiConverterBool.writeIntoCursor(value.found, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.width) +
+             FfiConverterUInt32.allocationSize(value.height) +
+             FfiConverterBool.allocationSize(value.found);
             
         }
     };
@@ -1274,6 +1480,157 @@ const uniffiTypeBookObjectFactory: UniffiObjectFactory<BookLike> = (() => {
     },
 }})();
 const FfiConverterTypeBook = new FfiConverterObject(uniffiTypeBookObjectFactory);
+
+/**
+ * Fetching the reading models, on a thread of its own.
+ */
+export interface ModelDownloadLike {
+    
+    cancel(): void;
+    progress(): DownloadProgress;
+}
+/**
+ * @deprecated Use `ModelDownloadLike` instead.
+ */
+export type ModelDownloadInterface = ModelDownloadLike;
+
+
+/**
+ * Fetching the reading models, on a thread of its own.
+ */
+export class ModelDownload extends UniffiAbstractObject implements ModelDownloadLike {
+
+    readonly [uniffiTypeNameSymbol] = "ModelDownload";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeModelDownloadObjectFactory.bless(pointer);
+}
+
+    
+/**
+ * Start fetching the models into `folder`. What is already there whole is not fetched again.
+ */
+    static start(folder: string): ModelDownloadLike {
+    return FfiConverterTypeModelDownload.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_constructor_modeldownload_start(
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    
+    cancel(): void {uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_celsus_mobile_fn_method_modeldownload_cancel(
+                uniffiTypeModelDownloadObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+    progress(): DownloadProgress {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_celsus_mobile_fn_method_modeldownload_progress(
+                uniffiTypeModelDownloadObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeDownloadProgress.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeModelDownloadObjectFactory.pointer(this);
+            uniffiTypeModelDownloadObjectFactory.freePointer(pointer);
+            uniffiTypeModelDownloadObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is ModelDownload {
+        return uniffiTypeModelDownloadObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeModelDownloadObjectFactory: UniffiObjectFactory<ModelDownloadLike> = (() => {
+    
+    /// <reference lib="es2021" />
+    const registry = uniffiFinalizationRegistry<UniffiHandle>((heldValue: UniffiHandle) => {
+        uniffiTypeModelDownloadObjectFactory.freePointer(heldValue);
+    });
+    
+    return {
+    create(pointer: UniffiHandle): ModelDownloadLike {
+        const instance = Object.create(ModelDownload.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "ModelDownload";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        const ptr = {
+            p, // make sure this object doesn't get optimized away.
+            markDestroyed: () => undefined,
+        };
+        if (registry) {
+            registry.register(ptr, p, ptr);
+        }
+        return ptr;
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        if (registry) {
+            registry.unregister(ptr_);
+        }
+    },
+
+    pointer(obj_: ModelDownloadLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: ModelDownloadLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_clone_modeldownload(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_celsus_mobile_fn_free_modeldownload(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is ModelDownloadLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "ModelDownload";
+    },
+}})();
+const FfiConverterTypeModelDownload = new FfiConverterObject(uniffiTypeModelDownloadObjectFactory);
 
 /**
  * Draws the pages of one PDF.
@@ -1771,14 +2128,14 @@ const uniffiTypeTranslationObjectFactory: UniffiObjectFactory<TranslationLike> =
 }})();
 const FfiConverterTypeTranslation = new FfiConverterObject(uniffiTypeTranslationObjectFactory);
 
+// FfiConverter for string | undefined
+const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
+
 // FfiConverter for Array<BlockText>
 const FfiConverterSequenceTypeBlockText = new FfiConverterArray(FfiConverterTypeBlockText);
 
 // FfiConverter for Array<string>
 const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
-
-// FfiConverter for string | undefined
-const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
 // FfiConverter for Array<LeftBlock>
 const FfiConverterSequenceTypeLeftBlock = new FfiConverterArray(FfiConverterTypeLeftBlock);
@@ -1814,6 +2171,18 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_celsus_mobile_checksum_func_engine_version() !== 50730) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_engine_version");
     }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_photos_to_pdf() !== 24482) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_photos_to_pdf");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_reading_models_ready() !== 45587) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_reading_models_ready");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_reading_models_size() !== 7791) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_reading_models_size");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_func_straighten_photo() !== 43810) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_straighten_photo");
+    }
     if (nativeModule().uniffi_celsus_mobile_checksum_func_test_provider() !== 7711) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_func_test_provider");
     }
@@ -1828,6 +2197,15 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_celsus_mobile_checksum_method_book_page_text() !== 60609) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_book_page_text");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_constructor_modeldownload_start() !== 35416) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_modeldownload_start");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_modeldownload_cancel() !== 2560) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_modeldownload_cancel");
+    }
+    if (nativeModule().uniffi_celsus_mobile_checksum_method_modeldownload_progress() !== 43989) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_method_modeldownload_progress");
     }
     if (nativeModule().uniffi_celsus_mobile_checksum_constructor_pagedrawer_open() !== 488) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_celsus_mobile_checksum_constructor_pagedrawer_open");
@@ -1864,9 +2242,11 @@ export default Object.freeze({
   converters: {
     FfiConverterTypeBlockText,
     FfiConverterTypeBook,
+    FfiConverterTypeDownloadProgress,
     FfiConverterTypeDrawnPage,
     FfiConverterTypeEngineError,
     FfiConverterTypeLeftBlock,
+    FfiConverterTypeModelDownload,
     FfiConverterTypePageDrawer,
     FfiConverterTypePageSummary,
     FfiConverterTypePageText,
@@ -1876,6 +2256,7 @@ export default Object.freeze({
     FfiConverterTypeProvider,
     FfiConverterTypeReached,
     FfiConverterTypeStage,
+    FfiConverterTypeStraightened,
     FfiConverterTypeTestProvider,
     FfiConverterTypeTranslation,
   }

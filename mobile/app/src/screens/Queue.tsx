@@ -78,7 +78,15 @@ export function Queue() {
                       <Text style={styles.title}>{job.title}</Text>
                       <Sub>
                         {languageName(job.language)} · page {number(job.page)} / {number(job.pages)}
-                        {failed ? ' · stopped' : paused ? ' · paused' : job.waiting ? ` · waiting ${job.waiting}s` : ''}
+                        {failed
+                          ? ' · stopped'
+                          : paused
+                            ? ' · paused'
+                            : job.reading
+                              ? ` · reading scans ${job.reading.done} / ${job.reading.of}`
+                              : job.waiting
+                                ? ` · waiting ${job.waiting}s`
+                                : ''}
                         {job.via === 'test' || job.test ? ' · test provider' : ''}
                       </Sub>
                       {failed && !!job.problem && <Sub style={{ color: amber }}>{job.problem}</Sub>}

@@ -22,6 +22,7 @@ import { forgetPictures } from './pictures';
 import { chooseProvider } from './provider';
 import { type Account, type Allowance, allowance as askAllowance, signOut as leaveService, signedIn } from './service';
 import { type ReaderPrefs, defaultReaderPrefs } from './readerPrefs';
+import { haveReadingModels, readingModels } from './reading';
 import { type Job, sampleBooks, sampleJobs } from './sample';
 
 /** What the reader has chosen. Kept in `settings.json` on the phone. */
@@ -64,6 +65,7 @@ type Store = {
   set: (patch: Partial<Settings>) => void;
   /** Ask for a PDF and put it on the shelf. Resolves to the book, or null if none was added. */
   addPdf: () => Promise<Book | null>;
+  addMade: (uri: string, name: string) => Book | null;
   remove: (book: Book) => void;
   /** Change what is kept about one of the reader's own books (sample books are left alone). */
   update: (id: string, patch: Partial<Book>) => void;
@@ -97,6 +99,8 @@ function advanced(job: Job, now: Progress): Job {
     pages: now.pages || job.pages,
     state,
     waiting: now.stage === Stage.Waiting ? now.waitSeconds : undefined,
+    reading: now.stage === Stage.Reading ? { done: now.scansRead, of: now.scans } : undefined,
+    scansUnread: now.scansUnread || undefined,
     problem: undefined,
   };
   if (state === 'running') return next;
@@ -220,6 +224,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           to: language,
           title: book.title,
           provider: chosen.provider,
+          readingModels: haveReadingModels() ? readingModels() : undefined,
         });
         running.current.set(id, handle as Translation);
         const job: Job = {
@@ -274,7 +279,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const progress = now.get(job.id);
           if (!progress) return job;
           const moved = advanced(job, progress);
-          if (moved.state === 'running' && moved.page === job.page && moved.waiting === job.waiting && moved.pages === job.pages) {
+          if (moved.state === 'running' && moved.page === job.page && moved.waiting === job.waiting && moved.pages === job.pages && moved.reading?.done === job.reading?.done && moved.reading?.of === job.reading?.of) {
             return job;
           }
           changed = true;
@@ -287,7 +292,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const file = progress.written ? translationFiles({ id: bookId } as Book, language).pdf : undefined;
         const percent = progress.pages > 0 ? Math.round((progress.pagesDone / progress.pages) * 100) : 0;
         if (file || percent > 0) noteTranslation(bookId, language, percent, file);
-        if (progress.stage !== Stage.Running && progress.stage !== Stage.Waiting) {
+        if (progress.stage !== Stage.Running && progress.stage !== Stage.Waiting && progress.stage !== Stage.Reading) {
           running.current.get(id)?.uniffiDestroy();
           running.current.delete(id);
         }
@@ -348,6 +353,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Put a PDF made on the phone (photographed pages) on the shelf. */
+  const addMade = useCallback((uri: string, name: string) => {
+    setProblem(null);
+    try {
+      const book = addBook(uri, name, loadBooks());
+      setOwn(loadBooks());
+      return book;
+    } catch (error) {
+      setProblem(`The pages could not be put on the shelf. ${explain(error)}`);
+      return null;
+    }
+  }, []);
+
   const remove = useCallback(
     (book: Book) => {
       if (book.sample) return;
@@ -395,12 +413,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       settings,
       set,
       addPdf,
+      addMade,
       remove,
       update,
       problem,
       clearProblem,
     }),
-    [own, ownJobs, translate, pause, account, left, refreshAccount, signOut, settings, set, addPdf, remove, update, problem, clearProblem],
+    [own, ownJobs, translate, pause, account, left, refreshAccount, signOut, settings, set, addPdf, addMade, remove, update, problem, clearProblem],
   );
 
   return <Context.Provider value={store}>{children}</Context.Provider>;
