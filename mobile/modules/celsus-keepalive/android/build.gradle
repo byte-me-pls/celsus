@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.celsus'
+version = '0.2611.11'
+
+android {
+  namespace "app.celsus.keepalive"
+  defaultConfig {
+    versionCode 1
+    versionName "0.2611.11"
+  }
+}
+
+dependencies {
+  implementation "androidx.core:core-ktx:1.13.1"
+}

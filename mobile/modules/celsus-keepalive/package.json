@@ -1,0 +1,12 @@
+{
+  "name": "celsus-keepalive",
+  "version": "0.2611.11",
+  "description": "Keeps a translation going while the app is in the background (an Android foreground service)",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "private": true,
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

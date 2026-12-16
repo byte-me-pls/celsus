@@ -4,6 +4,7 @@ import { languageName } from '../languages';
 import { useNav } from '../nav';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
+import { shareTranslation } from '../share';
 import { Cap, Card, Primary, Row, Screen, Secondary, Sub, number, text, useNotBuilt } from '../ui';
 
 const amber = '#fab219';
@@ -45,6 +46,11 @@ export function Report({ jobId }: { jobId: string }) {
   const into = languageName(job.language);
   const facts = `${book?.language ? `${book.language} → ${into}` : into} · ${number(job.pages)} ${job.pages === 1 ? 'page' : 'pages'}`;
   const open = () => nav.push({ name: 'reader', bookId: job.bookId });
+  const shareable = !!book?.translations.find((t) => t.language === job.language)?.file;
+  const share = () => {
+    if (!book) return;
+    void shareTranslation(book, job.language).then((problem) => problem && tell(problem));
+  };
   // The written-out sample is the one with blocks left over; only that job has anything to report.
   const sample = job.sample && job.leftOriginal ? sampleReport : null;
   const real = job.sample ? null : (job.report ?? null);
@@ -64,6 +70,7 @@ export function Report({ jobId }: { jobId: string }) {
         <View style={styles.actions}>
           {sample && <Secondary label="Retry the rest" onPress={() => say('Retrying')} style={styles.action} />}
           {real && real.left > 0 && <Secondary label="Retry the rest" onPress={retry} style={styles.action} />}
+          {shareable && <Secondary label="Share PDF" onPress={share} style={styles.action} />}
           <Primary label="Open document" onPress={open} style={[styles.action, { height: 50 }]} />
         </View>
       }

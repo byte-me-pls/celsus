@@ -1,5 +1,7 @@
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
+import { PermissionsAndroid, Platform } from 'react-native';
+import { keepGoing, letGo } from './keepalive';
 
 import { type Progress, Stage, Translation } from './engine';
 import { spareFonts, systemFonts } from './fonts';
@@ -197,6 +199,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (running.current.has(id) || starting.current.has(id)) return true;
       starting.current.add(id);
       setProblem(null);
+      // The notification that shows a translation going on needs leave on Android 13 and later. Without it the
+      // translation still goes on; only the notification is not shown.
+      if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+        try {
+          await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as never);
+        } catch {
+          // Asked again next time.
+        }
+      }
       try {
         const [chosen, spare] = await Promise.all([chooseProvider(), spareFonts()]);
         const files = translationFiles(book, language);
@@ -289,6 +300,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }, TICK);
     return () => clearInterval(timer);
   }, [ticking, changeJobs, noteTranslation, refreshAccount]);
+
+  // While a translation runs, Android is told to keep the app going out of sight, with a notification that says
+  // how far it is.
+  const runningJobs = ownJobs.filter((j) => j.state === 'running');
+  const keepTitle = runningJobs.length === 0 ? '' : runningJobs.length === 1 ? `Translating ${runningJobs[0].title}` : `Translating ${runningJobs.length} books`;
+  const keepText =
+    runningJobs.length === 1 && runningJobs[0].pages > 0 ? `Page ${runningJobs[0].page} of ${runningJobs[0].pages}` : runningJobs.length > 1 ? runningJobs.map((j) => j.title).join(', ') : '';
+  useEffect(() => {
+    if (keepTitle) keepGoing(keepTitle, keepText);
+    else letGo();
+  }, [keepTitle, keepText]);
+  useEffect(() => () => letGo(), []);
 
   // Nothing is left running behind an app that is going away.
   useEffect(() => {

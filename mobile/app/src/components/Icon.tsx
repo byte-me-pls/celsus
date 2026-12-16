@@ -19,6 +19,7 @@ const icons = {
   flash: [{ d: 'M13 3L6 13.5h5L10 21l8-11h-5.5z' }],
   image: [{ d: 'M4 6h16v12H4zM4 15l4.5-4 4 3.5 3-2.5 4.5 4' }, { circle: [9, 9.5, 1.2] }],
   key: [{ circle: [8, 15, 4] }, { d: 'M11 12l8-8M16 7l2.5 2.5' }],
+  share: [{ d: 'M12 4v11M8 8l4-4 4 4M6 12v7h12v-7' }],
   camera: [{ d: 'M4 8h3l1.5-2h7L17 8h3v11H4z' }, { circle: [12, 13, 3.2] }],
 } satisfies Record<string, Shape[]>;
 

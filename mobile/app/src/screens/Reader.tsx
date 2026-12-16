@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 import type { PdfBook } from '../engine';
 import { languageName } from '../languages';
 import { usePagePicture } from '../pictures';
+import { shareTranslation } from '../share';
 import { type Book, explain, openPdf } from '../library';
 import { useNav } from '../nav';
 import { type ReaderPrefs, faceStyle, leading, papers } from '../readerPrefs';
@@ -438,6 +439,17 @@ function Open({ book }: { book: Book }) {
         subtitle={`${book.kind === 'note' ? 'Lecture note' : 'Book'} · ${number(book.pages)} ${book.pages === 1 ? 'page' : 'pages'}`}
         scroll={false}
         right={
+          <View style={styles.tools}>
+          {translatedFile && (
+            <Pressable
+              onPress={() => void shareTranslation(book, target).then((problem) => problem && tell(problem))}
+              accessibilityRole="button"
+              accessibilityLabel="Share the translated PDF"
+              style={styles.aa}
+            >
+              <Icon name="share" color={colors.ink} size={20} />
+            </Pressable>
+          )}
           <Pressable
             onPress={() => nav.push({ name: 'readerSettings' })}
             accessibilityRole="button"
@@ -446,6 +458,7 @@ function Open({ book }: { book: Book }) {
           >
             <Text style={styles.aaText}>Aa</Text>
           </Pressable>
+          </View>
         }
       >
         <View style={styles.switches}>
@@ -527,6 +540,7 @@ function Open({ book }: { book: Book }) {
 const styles = StyleSheet.create({
   whole: { flex: 1 },
   aa: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
+  tools: { flexDirection: 'row', gap: 8 },
   aaText: { fontFamily: fonts.serif, fontSize: 19, color: colors.ink },
   switches: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12 },
   viewSwitch: { flex: 3 },

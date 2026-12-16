@@ -1,0 +1,18 @@
+[
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/layout-v21/notification_action.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/layout-v21/notification_action.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/layout-v21/notification_template_icon_group.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/layout-v21/notification_template_icon_group.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/layout-v21/notification_template_custom_big.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/layout-v21/notification_template_custom_big.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/layout-v21/notification_action_tombstone.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/layout-v21/notification_action_tombstone.xml"
+    }
+]

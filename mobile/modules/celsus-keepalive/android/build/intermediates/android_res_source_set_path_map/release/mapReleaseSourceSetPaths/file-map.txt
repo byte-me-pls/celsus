@@ -1,0 +1,9 @@
+app.celsus.keepalive.celsus-keepalive-pngs-0 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/generated/res/pngs/release
+app.celsus.keepalive.celsus-keepalive-updated_navigation_xml-1 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/generated/updated_navigation_xml/release
+app.celsus.keepalive.celsus-keepalive-mergeReleaseResources-2 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+app.celsus.keepalive.celsus-keepalive-mergeReleaseResources-3 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+app.celsus.keepalive.celsus-keepalive-release-4 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/intermediates/merged_res/release/mergeReleaseResources
+app.celsus.keepalive.celsus-keepalive-release-5 /home/user/celsus/mobile/modules/celsus-keepalive/android/build/intermediates/packaged_res/release/packageReleaseResources
+app.celsus.keepalive.celsus-keepalive-main-6 /home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/res
+app.celsus.keepalive.celsus-keepalive-release-7 /home/user/celsus/mobile/modules/celsus-keepalive/android/src/release/res
+gradleHome-0 /root/.gradle

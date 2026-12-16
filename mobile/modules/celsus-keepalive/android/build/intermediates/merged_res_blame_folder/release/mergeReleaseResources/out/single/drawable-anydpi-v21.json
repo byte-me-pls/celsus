@@ -1,0 +1,26 @@
+[
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_answer.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_answer.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_answer_video_low.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_answer_video_low.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_decline_low.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_decline_low.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_answer_low.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_answer_low.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_decline.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_decline.xml"
+    },
+    {
+        "merged": "app.celsus.keepalive.celsus-keepalive-release-2:/drawable-anydpi-v21/ic_call_answer_video.xml",
+        "source": "app.celsus.keepalive.celsus-keepalive-core-1.13.1-10:/drawable-anydpi-v21/ic_call_answer_video.xml"
+    }
+]

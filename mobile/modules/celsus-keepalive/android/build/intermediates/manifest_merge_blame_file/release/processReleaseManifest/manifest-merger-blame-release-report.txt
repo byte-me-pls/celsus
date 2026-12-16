@@ -1,0 +1,31 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="app.celsus.keepalive" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+5-->INJECTED
+5-->INJECTED
+6
+7    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+7-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:2:3-75
+7-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:2:20-72
+8    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+8-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:3:3-85
+8-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:3:20-82
+9    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+9-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:4:3-75
+9-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:4:20-72
+10
+11    <application>
+11-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:5:3-10:17
+12        <service
+12-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:6:5-9:50
+13            android:name="app.celsus.keepalive.TranslationService"
+13-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:7:7-61
+14            android:exported="false"
+14-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:8:7-31
+15            android:foregroundServiceType="dataSync" />
+15-->/home/user/celsus/mobile/modules/celsus-keepalive/android/src/main/AndroidManifest.xml:9:7-47
+16    </application>
+17
+18</manifest>
