@@ -1,24 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useNav } from '../nav';
-import { offered, pagesOf } from '../service';
+import { type Offer, buy, manage, offers, restore, sellable } from '../purchases';
+import { allLeft, offered, pagesOf } from '../service';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Screen, Sub, number, useNotBuilt } from '../ui';
+import { explain } from '../library';
 
-/** Stands where a price or a number of pages will go once one is decided. */
+/** Stands where a price goes until the store has said it. */
 const DASH = '—';
 
-/** The plans a reader could take: free, the student subscription, or a pack of pages. */
+const day = (iso: string) =>
+  new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+/** The plans a reader can take: free, the monthly plan, or a pack of pages. */
 export function Plans() {
-  const { notice, say } = useNotBuilt();
+  const { notice, tell } = useNotBuilt();
   const nav = useNav();
-  const { account, allowance } = useStore();
-  const buy = () => say('Buying pages');
-  const left = allowance ? pagesOf(allowance.freeLeft + allowance.boughtLeft) : null;
-  const resets = allowance?.resetsOn
-    ? new Date(`${allowance.resetsOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
-    : null;
+  const { account, allowance, refreshAccount } = useStore();
+  const [shop, setShop] = useState<{ pack?: Offer; plan?: Offer } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const left = allowance ? pagesOf(allLeft(allowance)) : null;
+  const resets = allowance?.resetsOn ? day(allowance.resetsOn) : null;
+  const onPlan = !!allowance?.planUntil;
+
+  // The notice's function is made anew each time the screen draws; the store is asked once for each reader.
+  const told = useRef(tell);
+  told.current = tell;
+  const reader = account?.id;
+  useEffect(() => {
+    if (!reader || !sellable) return;
+    let alive = true;
+    offers(reader)
+      .then((found) => alive && setShop(found))
+      .catch((error) => alive && told.current(`The store could not be reached. ${explain(error)}`));
+    return () => {
+      alive = false;
+    };
+  }, [reader]);
+
+  /** What was bought reaches the allowance by the store's message to Celsus, a few seconds later. */
+  const settle = () => {
+    for (const wait of [2_000, 6_000, 15_000]) setTimeout(refreshAccount, wait);
+  };
+
+  const take = async (offer?: Offer) => {
+    if (busy) return;
+    if (!account) {
+      if (offered) nav.push({ name: 'signIn' });
+      else tell('Buying pages needs Celsus’s service, which this build is not set up for.');
+      return;
+    }
+    if (!sellable) {
+      tell('Buying is not set up in this build.');
+      return;
+    }
+    if (!offer) {
+      tell('The store has not said its price yet. Try again in a moment.');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (await buy(account.id, offer)) {
+        tell('Thank you. The pages are added in a few seconds.');
+        settle();
+      }
+    } catch (error) {
+      tell(`The purchase did not go through. ${explain(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bringBack = async () => {
+    if (!account || !sellable) {
+      tell(account ? 'Buying is not set up in this build.' : 'Sign in first: purchases belong to your account.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await restore(account.id);
+      tell('Asked the store again. Anything bought before is added in a few seconds.');
+      settle();
+    } catch (error) {
+      tell(`The store could not be asked. ${explain(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Screen title="Page allowance">
@@ -28,7 +99,9 @@ export function Plans() {
         </Text>
         <Text style={styles.allowanceNote}>
           {allowance
-            ? `${number(pagesOf(allowance.freeEachMonth))} free every month${resets ? `, back on ${resets}` : ''}`
+            ? onPlan
+              ? `Plan renews ${day(allowance.planUntil)}`
+              : `${number(pagesOf(allowance.freeEachMonth))} free every month${resets ? `, back on ${resets}` : ''}`
             : account
               ? 'Could not be read just now'
               : 'Sign in to get free pages every month'}
@@ -45,57 +118,56 @@ export function Plans() {
           Free
         </Text>
         <Text style={styles.body}>
-          Reader, shelf and fit-to-phone layout. 20 translated pages a month when signed in, unlimited with your own
-          key.
+          Reader, shelf, camera and fit-to-phone layout. 20 translated pages a month when signed in, unlimited with
+          your own key.
         </Text>
       </View>
 
       <View style={[styles.plan, styles.student]}>
         <View style={styles.head}>
           <Text style={styles.name} accessibilityRole="header">
-            Student
+            Monthly
           </Text>
-          <Text style={styles.price} accessibilityLabel="Price per month not set">
-            {DASH} / month
-          </Text>
+          <Text style={styles.price}>{shop?.plan?.price ?? DASH} / month</Text>
         </View>
         <View style={styles.points}>
-          {[
-            'Pages every month, no key to set up',
-            'Library and reading position sync across devices',
-          ].map((point) => (
-            <View key={point} style={styles.point}>
-              <Text style={styles.body}>•</Text>
-              <Text style={[styles.body, { flex: 1 }]}>{point}</Text>
-            </View>
-          ))}
+          {['1,000 pages every month, no key to set up', 'Scanned and photographed pages included', 'Cancel any time in the store'].map(
+            (point) => (
+              <View key={point} style={styles.point}>
+                <Text style={styles.body}>•</Text>
+                <Text style={[styles.body, { flex: 1 }]}>{point}</Text>
+              </View>
+            ),
+          )}
         </View>
         <View style={styles.buttons}>
-          <Button label="Start monthly" filled onPress={buy} />
-          <Button label={`Semester · ${DASH}`} says="Semester, price not set" onPress={buy} />
+          {onPlan ? (
+            <Button label="Manage plan" onPress={manage} />
+          ) : (
+            <Button label="Start monthly" filled onPress={() => void take(shop?.plan)} />
+          )}
         </View>
       </View>
 
       <View style={[styles.plan, { paddingBottom: 16, gap: 10 }]}>
-        <View>
+        <View style={styles.head}>
           <Text style={styles.name} accessibilityRole="header">
             Page pack
           </Text>
-          <Text style={[styles.body, { marginTop: 2 }]}>No subscription, never expires. For the occasional book.</Text>
+          <Text style={styles.price}>{shop?.pack?.price ?? DASH}</Text>
         </View>
+        <Text style={styles.body}>1,000 pages. No subscription, never expires. For the occasional book.</Text>
         <View style={styles.buttons}>
-          <Button label={`300 pages · ${DASH}`} says="300 pages, price not set" small onPress={buy} />
-          <Button label={`1,000 pages · ${DASH}`} says="1,000 pages, price not set" small onPress={buy} />
+          <Button label="Buy 1,000 pages" onPress={() => void take(shop?.pack)} />
         </View>
       </View>
 
-      <Sub style={styles.aside}>Prices are not set yet, and buying is not built.</Sub>
+      {!sellable && <Sub style={styles.aside}>Buying is not set up in this build.</Sub>}
       <Sub style={styles.aside}>
-        A page is counted as about 1,800 characters of text to translate. A request the model does not answer, or
-        answers with too little room, uses nothing; an answer that cannot be used and is asked for again is counted
-        again.
+        A page is counted as about 1,800 characters of text to translate. Free pages are used first, then the plan’s,
+        then those bought. A request the model does not answer uses nothing.
       </Sub>
-      <Pressable onPress={() => say('Restoring purchases')} accessibilityRole="button" style={styles.restore}>
+      <Pressable onPress={() => void bringBack()} accessibilityRole="button" style={styles.restore}>
         <Text style={styles.restoreText}>Restore purchases</Text>
       </Pressable>
       {notice}

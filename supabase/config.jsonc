@@ -470,6 +470,13 @@
     // },
   },
 
+  "functions": {
+    // RevenueCat calls this, with a secret of its own, not a signed-in reader.
+    "purchases": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

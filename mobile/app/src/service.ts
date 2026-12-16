@@ -28,7 +28,8 @@ type Kept = { refresh: string; email: string; user: string };
 /** The access token lives in memory alone and is fetched again when the app starts. */
 let access: { token: string; until: number } | null = null;
 
-export type Account = { email: string };
+/** A signed-in reader: their email, and their id at the service, which is who their purchases are for. */
+export type Account = { email: string; id: string };
 
 export class ServiceError extends Error {}
 
@@ -74,7 +75,7 @@ async function keep(session: Session, email: string): Promise<Account> {
   const kept: Kept = { refresh: session.refresh_token, email, user: session.user.id };
   // Readable only while the phone is unlocked, and never carried to another phone by a backup.
   await SecureStore.setItemAsync(ITEM, JSON.stringify(kept), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-  return { email };
+  return { email, id: session.user.id };
 }
 
 /** Sign in with the code that was sent to `email`. */
@@ -103,7 +104,7 @@ async function readKept(): Promise<Kept | null> {
 export async function signedIn(): Promise<Account | null> {
   if (!offered) return null;
   const kept = await readKept();
-  return kept ? { email: kept.email } : null;
+  return kept ? { email: kept.email, id: kept.user } : null;
 }
 
 /**
@@ -137,7 +138,18 @@ export async function signOut(): Promise<void> {
   await forget();
 }
 
-export type Allowance = { freeLeft: number; boughtLeft: number; freeEachMonth: number; resetsOn: string };
+export type Allowance = {
+  freeLeft: number;
+  boughtLeft: number;
+  freeEachMonth: number;
+  resetsOn: string;
+  /** What is left of the monthly plan's pages, and when the month paid for ends; empty without a plan. */
+  planLeft: number;
+  planUntil: string;
+};
+
+/** All that is left to translate, in characters. */
+export const allLeft = (a: Allowance) => a.freeLeft + a.planLeft + a.boughtLeft;
 
 /** What the signed-in reader has left to translate, in characters. */
 export async function allowance(): Promise<Allowance | null> {
@@ -151,6 +163,8 @@ export async function allowance(): Promise<Allowance | null> {
     boughtLeft: Number(row.bought_left) || 0,
     freeEachMonth: Number(row.free_each_month) || 0,
     resetsOn: String(row.resets_on ?? ''),
+    planLeft: Number(row.plan_left) || 0,
+    planUntil: String(row.plan_until ?? ''),
   };
 }
 

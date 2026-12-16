@@ -6,7 +6,7 @@ import { languages } from '../languages';
 import { countCharacters } from '../library';
 import { useNav } from '../nav';
 import { hasOwnKey } from '../provider';
-import { pagesOf } from '../service';
+import { allLeft, pagesOf } from '../service';
 import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Card, Primary, Radio, Screen, Secondary, Sub, number, text, useNotBuilt } from '../ui';
@@ -89,7 +89,7 @@ export function Translate({ bookId }: { bookId: string }) {
   // Who would translate it: the reader's own key, Celsus's service when signed in, or the test provider.
   const via = own === null || store.account === undefined ? null : own ? 'own' : store.account ? 'service' : 'test';
   const needed = book.characters !== undefined ? pagesOf(book.characters) : null;
-  const left = store.allowance ? pagesOf(store.allowance.freeLeft + store.allowance.boughtLeft) : null;
+  const left = store.allowance ? pagesOf(allLeft(store.allowance)) : null;
 
   const characters =
     book.characters !== undefined

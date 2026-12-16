@@ -9,7 +9,7 @@ import { useStore } from '../store';
 import { colors, fonts } from '../theme';
 import { Card, Row, Screen, Sub, Toggle, number, text, useNotBuilt } from '../ui';
 import { hasOwnKey } from '../provider';
-import { offered, pagesOf } from '../service';
+import { allLeft, offered, pagesOf } from '../service';
 import { useReadingModels } from '../reading';
 
 /** The engine is native code; if it cannot answer, the About text says so rather than breaking the tab. */
@@ -72,7 +72,7 @@ export function Account() {
             sub={
               account
                 ? allowance
-                  ? `About ${number(pagesOf(allowance.freeLeft + allowance.boughtLeft))} pages left to translate`
+                  ? `About ${number(pagesOf(allLeft(allowance)))} pages left to translate`
                   : 'Signed in to Celsus'
                 : 'Your books are kept on this phone.'
             }

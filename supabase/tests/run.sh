@@ -14,4 +14,5 @@ psql=(psql -h "$data" -p "$port" -U postgres -d postgres -q -v ON_ERROR_STOP=1)
 for migration in "$here"/../migrations/*.sql; do
   "${psql[@]}" -f "$migration"
 done
-"${psql[@]}" -f "$here/allowance.sql"
+# One session for both, which share the helpers the first makes.
+cat "$here/allowance.sql" "$here/purchases.sql" | "${psql[@]}"
