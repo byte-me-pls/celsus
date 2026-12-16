@@ -16,15 +16,17 @@ The app needs a development build; Expo Go cannot load the engine.
 Every screen of the design is there. Some of them have nothing behind them yet and say so when pressed.
 
 Working: the library and its shelves, folders of lecture notes, search by title, author and folder, adding and
-removing PDFs, reading a PDF's text (reflowed to the phone, or placed as on the page, without its pictures),
-translating a PDF and reading the translation, stopping a translation and going on with it, the report of what a
+removing PDFs, reading a PDF as its pages are drawn, or its text reflowed to the phone, translating a PDF and
+reading the translation side by side with the original, sharing the translated PDF, stopping a translation and
+going on with it, translating in the background (with a notification on Android), the report of what a
 translation left in the original, signing in with a code sent by email and translating with Celsus's own service
-(20 pages free a month), the reading and language settings, keeping your own API key in the phone's secure storage
-and testing the connection, the camera's viewfinder.
+(20 pages free a month), buying pages (a pack, or the monthly plan) through RevenueCat, deleting the account, the
+reading and language settings, keeping your own API key in the phone's secure storage and testing the
+connection, reading scanned pages on the phone once the scan reader is downloaded (Account, Scanned pages), and
+the camera: photographing one page or several, or choosing photos, each straightened and evened out, then put on
+the shelf as a PDF to translate.
 
-Not built: signing in with Apple or Google, buying pages, syncing, searching inside books, drawing a page as an
-image, reading scanned pages, straightening and reading a photographed page. A translation runs while the app is
-open; the phone may stop it when the app is in the background, and it is then listed as paused.
+Not built: signing in with Apple or Google, syncing, searching inside books, rewarded ads.
 
 ## Translating
 
@@ -102,6 +104,19 @@ The app is built for `arm64-v8a` only, 64-bit phones, which keeps it about half 
 `x86_64` to `buildArchs` in `app/app.json` for that build. The camera's barcode scanner is left out: the app reads
 no barcodes, and it took 5 MB. For that `expo-camera` is built from source (`package.json`, `expo.autolinking`): the
 prebuilt one brings the scanner along whatever the setting says.
+
+### Release builds
+
+Copy `app/.env.example` to `app/.env` and fill it in: the Supabase project and RevenueCat's public keys. To sign
+for the Play Store, give the upload key in the environment of the build (see `app/plugins/release-signing.js`):
+
+```sh
+export CELSUS_UPLOAD_STORE_FILE=/path/to/upload.keystore CELSUS_UPLOAD_STORE_PASSWORD=... \
+  CELSUS_UPLOAD_KEY_ALIAS=upload CELSUS_UPLOAD_KEY_PASSWORD=...
+cd app && npx expo prebuild --platform android && cd android && ./gradlew bundleRelease
+```
+
+The store's texts and the privacy policy are in `store/`.
 
 ## Building for iOS
 
