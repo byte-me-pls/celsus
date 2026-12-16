@@ -131,6 +131,14 @@ async function forget(): Promise<void> {
   await SecureStore.deleteItemAsync(ITEM).catch(() => {});
 }
 
+/** Delete the signed-in reader's account at the service, with their allowance and what they bought, and sign out. */
+export async function deleteAccount(): Promise<void> {
+  const token = await freshToken();
+  if (!token) throw new ServiceError('Sign in again first, then delete the account.');
+  await call('/rest/v1/rpc/delete_me', {}, token);
+  await forget();
+}
+
 /** Sign out on this phone. The token is given up at the service too, where it can be reached. */
 export async function signOut(): Promise<void> {
   const token = access?.token;

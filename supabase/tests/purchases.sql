@@ -68,3 +68,20 @@ end $$;
 reset role;
 
 \echo 'purchases: all passed'
+
+-- A reader deletes their own account, and everything of theirs goes with it; nobody else's.
+\o /dev/null
+set role anon;
+select pg_temp.expect_error($$select public.delete_me()$$, 'permission denied');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select public.delete_me();
+reset role;
+do $$ begin
+  assert not exists (select 1 from auth.users where id = '00000000-0000-0000-0000-00000000000c');
+  assert not exists (select 1 from public.allowances where user_id = '00000000-0000-0000-0000-00000000000c');
+  assert not exists (select 1 from public.purchases where user_id = '00000000-0000-0000-0000-00000000000c');
+  assert exists (select 1 from auth.users where id = '00000000-0000-0000-0000-00000000000a');
+end $$;
+\echo 'delete account: all passed'

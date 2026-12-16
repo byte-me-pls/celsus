@@ -164,6 +164,17 @@ impl<'d> BookWriter<'d> {
                 report.kept.push(Issue::UnknownBlock { id: id.clone() });
                 continue;
             };
+            // What comes back as it went (a name, a figure, a code, a brand on a photographed box) is left as
+            // it is printed: writing it again could only make it look less like itself.
+            let plain = |t: &str| {
+                inline::without_tags(&inline::strip_marks(t))
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            if plain(text) == plain(&block.source()) {
+                continue;
+            }
             // The words set apart inside the block come back with tags around them. Tags that are out of order
             // are left out and the text is set in the block's own style, as text that runs right to left is.
             let tagged: String;

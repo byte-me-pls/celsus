@@ -20,7 +20,14 @@ import {
 } from './library';
 import { forgetPictures } from './pictures';
 import { chooseProvider } from './provider';
-import { type Account, type Allowance, allowance as askAllowance, signOut as leaveService, signedIn } from './service';
+import {
+  type Account,
+  type Allowance,
+  allowance as askAllowance,
+  deleteAccount as deleteAtService,
+  signOut as leaveService,
+  signedIn,
+} from './service';
 import { type ReaderPrefs, defaultReaderPrefs } from './readerPrefs';
 import { haveReadingModels, readingModels } from './reading';
 import { type Job, sampleBooks, sampleJobs } from './sample';
@@ -61,6 +68,8 @@ type Store = {
   /** Ask again who is signed in and what they have left, as after signing in or a translation. */
   refreshAccount: () => void;
   signOut: () => Promise<void>;
+  /** Delete the account at the service; throws with why if it could not be. */
+  deleteAccount: () => Promise<void>;
   settings: Settings;
   set: (patch: Partial<Settings>) => void;
   /** Ask for a PDF and put it on the shelf. Resolves to the book, or null if none was added. */
@@ -166,6 +175,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await leaveService();
+    setAccount(null);
+    setLeft(null);
+  }, []);
+
+  const deleteAccount = useCallback(async () => {
+    await deleteAtService();
     setAccount(null);
     setLeft(null);
   }, []);
@@ -410,6 +425,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       allowance: left,
       refreshAccount,
       signOut,
+      deleteAccount,
       settings,
       set,
       addPdf,
@@ -419,7 +435,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       problem,
       clearProblem,
     }),
-    [own, ownJobs, translate, pause, account, left, refreshAccount, signOut, settings, set, addPdf, addMade, remove, update, problem, clearProblem],
+    [own, ownJobs, translate, pause, account, left, refreshAccount, signOut, deleteAccount, settings, set, addPdf, addMade, remove, update, problem, clearProblem],
   );
 
   return <Context.Provider value={store}>{children}</Context.Provider>;

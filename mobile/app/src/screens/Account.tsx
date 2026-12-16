@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '../components/Icon';
 import { engineVersion } from '../engine';
@@ -44,7 +44,7 @@ function Section({ label, open, onToggle, children }: { label: string; open: boo
 /** The Account tab: who is signed in (nobody yet), the plan, and the app's settings. */
 export function Account() {
   const nav = useNav();
-  const { settings, set, account, allowance, signOut } = useStore();
+  const { settings, set, account, allowance, signOut, deleteAccount } = useStore();
   const { notice, say, tell } = useNotBuilt();
   const [ownKey, setOwnKey] = useState<boolean | null>(null);
   const [open, setOpen] = useState<'sent' | 'about' | null>(null);
@@ -168,6 +168,30 @@ export function Account() {
             <Sub>{engine !== null ? `Engine version ${engine}` : 'The engine version could not be read.'}</Sub>
           </Section>
         </Card>
+
+        {account && (
+          <Card>
+            <Row
+              first
+              label="Delete account"
+              subColor="#fab219"
+              sub="Your allowance and purchases at Celsus go; your books stay on this phone"
+              onPress={() =>
+                Alert.alert('Delete your account?', 'Pages left and plans bought are lost. This cannot be undone. A monthly plan is ended in the store, not here.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: () =>
+                      void deleteAccount()
+                        .then(() => tell('The account is deleted.'))
+                        .catch((error: unknown) => tell(`The account could not be deleted. ${error instanceof Error ? error.message : ''}`)),
+                  },
+                ])
+              }
+            />
+          </Card>
+        )}
 
         <Card>
           <Row
