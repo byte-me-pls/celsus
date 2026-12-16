@@ -2,7 +2,11 @@
 //! layout of many files at once:
 //!
 //!     cargo run --release -p celsus-ocr --example stress -- in.pdf out.pdf blocks.json [--pages N]
-//!         [--fonts DIR] [--grow PERCENT] [--ocr MODELS]
+//!         [--fonts DIR] [--grow PERCENT] [--ocr MODELS] [--sources FILE] [--translations FILE]
+//!
+//! With `--sources`, the source text of every block that is to be translated is written to FILE as a JSON list.
+//! With `--translations`, FILE is a JSON object from source text to its translation, and those are written in
+//! place of stand-ins; a block whose source is not in it is left as printed and counted as `missing`.
 //!
 //! With `--ocr`, pages that are only a scanned picture are read first with the OCR models in MODELS (the
 //! `ppocrv6-small` folder), as the app does.
@@ -71,6 +75,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fonts_dir = PathBuf::from("/usr/share/fonts/truetype");
     let mut grow = 20usize;
     let mut ocr: Option<PathBuf> = None;
+    let mut sources_out: Option<PathBuf> = None;
+    let mut given: Option<BTreeMap<String, String>> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--pages" => pages = args.next().ok_or("--pages needs a number")?.parse()?,
@@ -82,6 +88,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--grow" => grow = args.next().ok_or("--grow needs a percentage")?.parse()?,
             "--ocr" => ocr = args.next().map(PathBuf::from),
+            "--sources" => sources_out = args.next().map(PathBuf::from),
+            "--translations" => {
+                let file = args.next().ok_or("--translations needs a file")?;
+                given = Some(serde_json::from_slice(&std::fs::read(file)?)?);
+            }
             _ => files.push(PathBuf::from(a)),
         }
     }
@@ -113,6 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut writer = BookWriter::new(&doc, &fonts);
     let mut out_pages: Vec<Value> = Vec::new();
+    let mut sources: Vec<String> = Vec::new();
     for n in 1..=pages.min(all.len()) {
         let page = &all[n - 1];
         let began = std::time::Instant::now();
@@ -120,12 +132,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             || -> Result<Value, String> {
                 let extracted = celsus_core::extract::extract_page_in(&doc, page, n as u32, &[])
                     .map_err(|e| format!("extract: {e}"))?;
+                let mut missing = 0usize;
                 let translations: BTreeMap<BlockId, String> = extracted
                     .layout
                     .blocks
                     .iter()
                     .filter(|b| !b.protected)
-                    .map(|b| (b.id.clone(), stand_in(&b.source(), grow)))
+                    .filter_map(|b| {
+                        let source = b.source();
+                        sources.push(source.clone());
+                        match &given {
+                            None => Some((b.id.clone(), stand_in(&source, grow))),
+                            Some(given) => match given.get(&source) {
+                                Some(t) => Some((b.id.clone(), t.clone())),
+                                None => {
+                                    missing += 1;
+                                    None
+                                }
+                            },
+                        }
+                    })
                     .collect();
                 let report = writer
                     .translate_page(page, &extracted, &translations, &to)
@@ -140,6 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "rect": [b.rect.x0, b.rect.y0, b.rect.x1, b.rect.y1],
                         "protected": b.protected,
                         "replaced": report.replaced.contains(&b.id),
+                        "written": translations.get(&b.id).map(|t| celsus_core::inline::without_tags(t)),
                         "size": b.style.font_size,
                         "chars": b.plain().chars().count(),
                         "text": b.plain().chars().take(80).collect::<String>(),
@@ -156,6 +183,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "ocr": extracted.layout.ocr,
                     "blocks": blocks,
                     "kept": report.kept,
+                    "missing": missing,
                 }))
             },
         ));
@@ -185,6 +213,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(Err(e)) => (false, Some(format!("finish: {e}"))),
         Err(_) => (false, Some("finish panicked".to_string())),
     };
+    if let Some(file) = &sources_out {
+        std::fs::write(file, serde_json::to_vec(&sources)?)?;
+    }
     std::fs::write(
         &report,
         serde_json::to_vec(&json!({
