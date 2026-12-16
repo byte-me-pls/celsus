@@ -1200,6 +1200,26 @@ pub fn extract_page_in(
         }
     }
     mark_separate_lines(&mut blocks);
+    // A block whose box reaches over another (lines cut short by a picture, then running on full width below
+    // it) cannot be set as one paragraph in its box without covering the other: its lines are set one by one.
+    let overlapping: Vec<bool> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            blocks.iter().enumerate().any(|(j, b)| {
+                i != j && {
+                    let w = a.rect.x1.min(b.rect.x1) - a.rect.x0.max(b.rect.x0);
+                    let h = a.rect.y1.min(b.rect.y1) - a.rect.y0.max(b.rect.y0);
+                    w > 1.0 && h > a.style.font_size.min(b.style.font_size) * 0.5
+                }
+            })
+        })
+        .collect();
+    for (b, over) in blocks.iter_mut().zip(overlapping) {
+        if over && !b.protected && b.lines.len() > 1 {
+            b.separate_lines = true;
+        }
+    }
     for (b, rows) in blocks.iter_mut().zip(rows) {
         b.separate_lines |= rows && !b.protected;
     }
