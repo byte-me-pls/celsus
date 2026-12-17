@@ -542,3 +542,38 @@ fn the_wider_space_after_a_full_stop_does_not_split_a_paragraph() {
         "{found:?}"
     );
 }
+
+/// One glyph of Helvetica that says it reads `text`, at `x`.
+fn reads_as(text: &str, x: f32) -> String {
+    let utf16: String = std::iter::once(0xFEFFu16)
+        .chain(text.encode_utf16())
+        .map(|u| format!("{u:04X}"))
+        .collect();
+    format!("BT /F1 12 Tf {x} 700 Td /Span << /ActualText <{utf16}> >> BDC (a) Tj EMC ET\n")
+}
+
+#[test]
+fn a_cluster_reads_as_its_actual_text_not_as_its_glyphs() {
+    // A vowel drawn before the consonant it follows, as Devanagari is shaped: the glyphs come in the order
+    // they are drawn, the text in the order it is read.
+    let content =
+        "BT /F1 12 Tf 72 700 Td /Span << /ActualText (ki) >> BDC (i) Tj (k) Tj EMC (nd) Tj ET";
+    assert_eq!(blocks(content), vec!["kind".to_string()]);
+}
+
+#[test]
+fn a_line_of_hebrew_is_read_from_right_to_left_with_its_number_as_written() {
+    // "שלום 2026" drawn from left to right as it shows: the number first, then the word from its last letter.
+    let mut content = String::new();
+    let mut x = 72.0;
+    for t in ["2", "0", "2", "6"] {
+        content += &reads_as(t, x);
+        x += 6.7;
+    }
+    x += 4.0;
+    for t in ["ם", "ו", "ל", "ש"] {
+        content += &reads_as(t, x);
+        x += 6.7;
+    }
+    assert_eq!(blocks(&content), vec!["שלום 2026".to_string()]);
+}

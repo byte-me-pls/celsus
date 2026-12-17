@@ -70,8 +70,9 @@ const SLIVER: f32 = 0.8;
 /// Room that is not worth moving the table for.
 const LEAST: f32 = 1.5;
 /// Pieces are drawn this much past where they meet, inside the empty strips, so that no hairline shows
-/// between them.
-pub const OVERLAP: f32 = 0.35;
+/// between them, nor a pale dot where a thin rule crosses the seam: the soft edges of two clips that only
+/// touch let some paper through. It stays within the room kept clear beside text (half of GAP).
+pub const OVERLAP: f32 = 1.0;
 /// So much of the page beside a table's text is taken as its margin: it is neither given nor taken.
 const MARGIN: f32 = 24.0;
 

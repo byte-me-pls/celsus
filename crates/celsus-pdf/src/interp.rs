@@ -271,6 +271,9 @@ struct Interpreter<'d> {
     depth: usize,
     /// Operators still allowed on this page. Forms can draw forms, so a few lines can ask for billions.
     budget: usize,
+    /// Marked content open now: for a span that says what its glyphs read (`/ActualText`), that text and
+    /// the first run drawn inside it.
+    marked: Vec<Option<(String, usize)>>,
 }
 
 /// The most operators one page may run, forms included. Dense vector drawings stay well below this.
@@ -298,6 +301,7 @@ pub fn interpret_data(doc: &Document, page: &Page, data: Vec<u8>) -> PageContent
         fonts: HashMap::new(),
         depth: 0,
         budget: MAX_OPERATORS,
+        marked: Vec::new(),
     };
     let ops = content::parse(&data);
     let b = page.crop_box;
@@ -542,6 +546,22 @@ impl Interpreter<'_> {
                 b"T*" => {
                     tlm = multiply(&[1.0, 0.0, 0.0, 1.0, 0.0, -gs.leading], &tlm);
                     tm = tlm;
+                }
+                b"BMC" => self.marked.push(None),
+                b"BDC" => {
+                    let actual = o
+                        .get(1)
+                        .and_then(Object::as_dict)
+                        .and_then(|d| get(d, "ActualText"))
+                        .and_then(Object::as_str_bytes)
+                        .map(crate::object::decode_text);
+                    self.marked
+                        .push(actual.map(|text| (text, self.out.runs.len())));
+                }
+                b"EMC" => {
+                    if let Some(Some((text, first))) = self.marked.pop() {
+                        self.actual_text(&text, first);
+                    }
                 }
                 b"Tj" => {
                     if let Some(s) = o.first().and_then(Object::as_str_bytes) {
@@ -818,6 +838,43 @@ impl Interpreter<'_> {
                 kern_before: std::mem::take(kern),
                 visible,
             });
+        }
+    }
+
+    /// The glyphs drawn since run `first` read `text` together, as one cluster: Devanagari, Bengali or Arabic
+    /// shaped into glyphs that do not each stand for a letter, with the letters in the order they are read
+    /// rather than drawn. The first glyph is given all of it, the others nothing.
+    fn actual_text(&mut self, text: &str, first: usize) {
+        let mut glyphs = self
+            .out
+            .runs
+            .iter_mut()
+            .skip(first)
+            .flat_map(|r| r.glyphs.iter_mut());
+        let Some(head) = glyphs.next() else { return };
+        head.text = text.to_owned();
+        // The head stands for the whole cluster, so it covers all of it: what lies between its glyphs is no
+        // space between words.
+        let mut b = head.bounds;
+        for g in glyphs {
+            g.text.clear();
+            if g.bounds[2] > g.bounds[0] {
+                b = [
+                    b[0].min(g.bounds[0]),
+                    b[1].min(g.bounds[1]),
+                    b[2].max(g.bounds[2]),
+                    b[3].max(g.bounds[3]),
+                ];
+            }
+        }
+        let first = self
+            .out
+            .runs
+            .iter_mut()
+            .skip(first)
+            .find(|r| !r.glyphs.is_empty());
+        if let Some(g) = first.and_then(|r| r.glyphs.first_mut()) {
+            g.bounds = b;
         }
     }
 

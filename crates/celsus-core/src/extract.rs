@@ -266,10 +266,39 @@ pub fn extract_page_in(
             if scan {
                 scan_glyphs.insert(GlyphRef { run: ri, glyph: gi });
             }
+            // A letter given as a mark of no width, its ink drawn by the silent glyphs after it (as Nastaliq is
+            // written by some): it covers that ink.
+            let mut bounds = g.bounds;
+            if bounds[2] - bounds[0] < run.size * 0.05 {
+                let (mut rj, mut gj) = (ri, gi + 1);
+                'ink: while rj < content.runs.len() {
+                    let r = &content.runs[rj];
+                    while gj < r.glyphs.len() {
+                        let h = &r.glyphs[gj];
+                        if !h.text.is_empty()
+                            || (r.size - run.size).abs() > run.size * 0.2
+                            || (h.origin.1 - g.origin.1).abs() > run.size * 0.6
+                            || h.bounds[0] > bounds[2] + run.size
+                            || h.bounds[2] < bounds[0] - run.size
+                        {
+                            break 'ink;
+                        }
+                        bounds = [
+                            bounds[0].min(h.bounds[0]),
+                            bounds[1].min(h.bounds[1]),
+                            bounds[2].max(h.bounds[2]),
+                            bounds[3].max(h.bounds[3]),
+                        ];
+                        gj += 1;
+                    }
+                    rj += 1;
+                    gj = 0;
+                }
+            }
             glyphs.push(G {
                 space: g.text.chars().all(char::is_whitespace),
                 text: g.text.clone(),
-                rect: to_rect(g.bounds),
+                rect: to_rect(bounds),
                 baseline: cy1 - g.origin.1,
                 size: run.size,
                 at: GlyphRef { run: ri, glyph: gi },
@@ -493,12 +522,15 @@ pub fn extract_page_in(
     let mut order: Vec<usize> = (0..glyphs.len()).collect();
     order.sort_by(|&a, &b| glyphs[a].baseline.total_cmp(&glyphs[b].baseline));
     let mut rows: Vec<Vec<usize>> = Vec::new();
+    // Nastaliq steps down each word from its first letter to its last: its row is deeper.
+    let steep = |g: &G| content.runs[g.at.run].font.name.contains("Nastaliq");
+    let depth = |a: &G, b: &G| if steep(a) || steep(b) { 0.65 } else { 0.3 };
     for i in order {
         let g = &glyphs[i];
         match rows.last_mut() {
             Some(row)
                 if (glyphs[row[0]].baseline - g.baseline).abs()
-                    < glyphs[row[0]].size.min(g.size) * 0.3 =>
+                    < glyphs[row[0]].size.min(g.size) * depth(&glyphs[row[0]], g) =>
             {
                 row.push(i)
             }
@@ -1114,7 +1146,45 @@ pub fn extract_page_in(
         }
         let align = detect_align(&text_lines, &rect, style.font_size);
         let mut at: Vec<GlyphRef> = members.iter().map(|&i| glyphs[i].at).collect();
+        // A cluster of a script that is shaped (Devanagari, Bengali, Arabic, Nastaliq) is often drawn with
+        // more glyphs than it has letters, and only the first is given its text: the marks, the joined parts
+        // after it say nothing. They go with the letter before them, or they would stay on the page when it
+        // is written over.
+        let mut silent = Vec::new();
+        // Some writers draw every glyph with an operation of its own, so the silent ones may follow in the
+        // next runs: they are taken while they stand on the same line, close by.
+        for r in &at {
+            let head = &content.runs[r.run];
+            let g0 = &head.glyphs[r.glyph];
+            let reach = head.size * 1.5;
+            let near = |run: &celsus_pdf::interp::TextRun, g: &celsus_pdf::interp::PlacedGlyph| {
+                (run.size - head.size).abs() <= head.size * 0.2
+                    && (g.origin.1 - g0.origin.1).abs() <= head.size * 0.5
+                    && g.bounds[0] <= g0.bounds[2] + reach
+                    && g.bounds[2] >= g0.bounds[0] - reach
+            };
+            let (mut ri, mut gi) = (r.run, r.glyph + 1);
+            'walk: while ri < content.runs.len() {
+                let run = &content.runs[ri];
+                while gi < run.glyphs.len() {
+                    let g = &run.glyphs[gi];
+                    if !g.text.is_empty() || !near(run, g) {
+                        break 'walk;
+                    }
+                    silent.push(GlyphRef { run: ri, glyph: gi });
+                    gi += 1;
+                }
+                ri += 1;
+                gi = 0;
+            }
+            let run = &head.glyphs;
+            if run[..r.glyph].iter().all(|g| g.text.is_empty()) {
+                silent.extend((0..r.glyph).map(|glyph| GlyphRef { run: r.run, glyph }));
+            }
+        }
+        at.extend(silent);
         at.sort_unstable();
+        at.dedup();
         refs.insert(id.clone(), at);
         blocks.push(TextBlock {
             id,
@@ -1760,6 +1830,7 @@ fn make_line(
         .map(|&i| glyphs[i].baseline)
         .fold(f32::MIN, f32::max);
     let first_run = members.iter().map(|&i| glyphs[i].at.run).min().unwrap_or(0);
+    let members = logical_order(glyphs, members);
     Some(Line {
         container: container_of(&rect),
         glyphs: members,
@@ -1958,6 +2029,101 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
     }
 }
 
+/// Letters of the scripts written from right to left.
+fn is_rtl(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+        && !is_mark(c)
+        && !c.is_numeric()
+}
+
+/// Marks that sit on a letter: the points of Hebrew, the vowels and signs of Arabic.
+fn is_mark(c: char) -> bool {
+    matches!(c,
+        '\u{0591}'..='\u{05BD}' | '\u{05BF}' | '\u{05C1}'..='\u{05C2}' | '\u{05C4}'..='\u{05C5}' | '\u{05C7}'
+        | '\u{0610}'..='\u{061A}' | '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{06D6}'..='\u{06DC}'
+        | '\u{06DF}'..='\u{06E4}' | '\u{06E7}'..='\u{06E8}' | '\u{06EA}'..='\u{06ED}' | '\u{08D3}'..='\u{08FF}')
+}
+
+/// Written from left to right even among Arabic or Hebrew: Latin and other letters, and numbers.
+fn runs_ltr(text: &str) -> bool {
+    text.chars()
+        .any(|c| (c.is_alphabetic() && !is_rtl(c) && !is_mark(c)) || c.is_numeric())
+}
+
+/// The glyphs of a line in the order they are read. A page holds them where they are drawn, which for Arabic,
+/// Urdu or Hebrew is from right to left: read left to right, the words come out back to front. In a line
+/// mostly of those letters the order is turned round, except for what runs left to right inside it (numbers,
+/// Latin words), and each mark stays after the letter it sits on.
+fn logical_order(glyphs: &[G], members: Vec<usize>) -> Vec<usize> {
+    let (mut rtl, mut ltr) = (0usize, 0usize);
+    for &i in &members {
+        for c in glyphs[i].text.chars() {
+            if is_rtl(c) {
+                rtl += 1;
+            } else if c.is_alphabetic() && !is_mark(c) {
+                ltr += 1;
+            }
+        }
+    }
+    if rtl <= ltr {
+        return members;
+    }
+    // Clusters, left to right: a letter and the marks drawn over it.
+    let only_marks = |i: usize| {
+        let t = &glyphs[i].text;
+        !t.is_empty() && t.chars().all(is_mark)
+    };
+    let mut clusters: Vec<Vec<usize>> = Vec::new();
+    for &i in &members {
+        if only_marks(i) {
+            let g = &glyphs[i].rect;
+            let mid = (g.x0 + g.x1) / 2.0;
+            // The letter it lies over, of those just before it or the one cluster after it.
+            if let Some(c) = clusters.last_mut().filter(|c| {
+                let r = &glyphs[c[0]].rect;
+                mid >= r.x0 - 0.5 && mid <= r.x1 + 0.5
+            }) {
+                c.push(i);
+                continue;
+            }
+        }
+        clusters.push(vec![i]);
+    }
+    // A mark that came before its letter goes with the letter after it.
+    let mut k = 0;
+    while k + 1 < clusters.len() {
+        if clusters[k].iter().all(|&i| only_marks(i))
+            && !clusters[k + 1].iter().all(|&i| only_marks(i))
+        {
+            let marks = clusters.remove(k);
+            clusters[k].extend(marks);
+        }
+        k += 1;
+    }
+    clusters.reverse();
+    // What runs from left to right is put back the way it was, with the spaces and signs between its parts.
+    let ltr = |c: &Vec<usize>| runs_ltr(&glyphs[c[0]].text);
+    let neutral = |c: &Vec<usize>| !ltr(c) && !glyphs[c[0]].text.chars().any(is_rtl);
+    let mut k = 0;
+    while k < clusters.len() {
+        if !ltr(&clusters[k]) {
+            k += 1;
+            continue;
+        }
+        let mut end = k;
+        let mut j = k + 1;
+        while j < clusters.len() && (ltr(&clusters[j]) || neutral(&clusters[j])) {
+            if ltr(&clusters[j]) {
+                end = j;
+            }
+            j += 1;
+        }
+        clusters[k..=end].reverse();
+        k = end + 1;
+    }
+    clusters.into_iter().flatten().collect()
+}
+
 fn line_text(glyphs: &[G], members: &[usize]) -> String {
     let mut out = String::new();
     let mut prev: Option<&G> = None;
@@ -1970,7 +2136,8 @@ fn line_text(glyphs: &[G], members: &[usize]) -> String {
             continue;
         }
         if let Some(p) = prev {
-            let gap = g.rect.x0 - p.rect.x1;
+            // Either way: the glyphs of a line read from right to left are in that order.
+            let gap = (g.rect.x0 - p.rect.x1).max(p.rect.x0 - g.rect.x1);
             if gap > p.size.min(g.size) * 0.18 && !out.ends_with(' ') {
                 out.push(' ');
             }
@@ -2093,7 +2260,8 @@ fn styled_text(
             continue;
         }
         if let Some(p) = prev {
-            let gap = g.rect.x0 - p.rect.x1;
+            // Either way: the glyphs of a line read from right to left are in that order.
+            let gap = (g.rect.x0 - p.rect.x1).max(p.rect.x0 - g.rect.x1);
             if gap > p.size.min(g.size) * 0.18 && !out.ends_with(' ') {
                 out.push(' ');
             }

@@ -2,7 +2,7 @@
 //! layout of many files at once:
 //!
 //!     cargo run --release -p celsus-ocr --example stress -- in.pdf out.pdf blocks.json [--pages N]
-//!         [--fonts DIR] [--grow PERCENT] [--ocr MODELS] [--sources FILE] [--translations FILE]
+//!         [--fonts DIR] [--grow PERCENT] [--ocr MODELS] [--sources FILE] [--translations FILE] [--to LANG]
 //!
 //! With `--sources`, the source text of every block that is to be translated is written to FILE as a JSON list.
 //! With `--translations`, FILE is a JSON object from source text to its translation, and those are written in
@@ -77,6 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ocr: Option<PathBuf> = None;
     let mut sources_out: Option<PathBuf> = None;
     let mut given: Option<BTreeMap<String, String>> = None;
+    let mut to = String::from("tr");
     while let Some(a) = args.next() {
         match a.as_str() {
             "--pages" => pages = args.next().ok_or("--pages needs a number")?.parse()?,
@@ -88,6 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--grow" => grow = args.next().ok_or("--grow needs a percentage")?.parse()?,
             "--ocr" => ocr = args.next().map(PathBuf::from),
+            "--to" => to = args.next().ok_or("--to needs a language")?,
             "--sources" => sources_out = args.next().map(PathBuf::from),
             "--translations" => {
                 let file = args.next().ok_or("--translations needs a file")?;
@@ -98,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let [input, output, report] =
         <[PathBuf; 3]>::try_from(files).map_err(|_| "need in.pdf out.pdf blocks.json")?;
-    let to: celsus_core::Language = "tr".parse()?;
+    let to: celsus_core::Language = to.parse()?;
     let fonts = FontSet::for_language(&fonts_dir, &to);
     if fonts.is_empty() {
         return Err(format!("no usable fonts in {}", fonts_dir.display()).into());
