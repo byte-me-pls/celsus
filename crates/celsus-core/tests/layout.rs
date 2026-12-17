@@ -276,22 +276,24 @@ fn the_title_of_an_entry_gives_its_colour() {
 
 #[test]
 fn a_face_of_one_width_is_a_listing() {
-    let read = |font: &str| {
-        let source = page(&format!(
-            "BT /{font} 10 Tf 72 700 Td (Changes that are not staged for the next commit) Tj ET"
-        ));
+    let read_text = |font: &str, text: &str| {
+        let source = page(&format!("BT /{font} 10 Tf 72 700 Td ({text}) Tj ET"));
         let doc = celsus_pdf::Document::load(source).unwrap();
         let pages = doc.pages().unwrap();
         extract_page(&doc, &pages[0], 1).unwrap().layout.blocks
     };
-    // What a program printed is left as it is, and its face is known by the widths alone.
-    let listing = read("F3");
+    let read = |font: &str| read_text(font, "Changes that are not staged for the next commit");
+    // The face is known by the widths alone. Sentences typed in it are still sentences, and translated.
+    let typed = read("F3");
     assert!(
-        listing[0].style.monospace && listing[0].protected,
+        typed[0].style.monospace && !typed[0].protected,
         "{:?}",
-        listing[0].style
+        typed[0].style
     );
-    assert_eq!(listing[0].style.font_name.as_deref(), Some("Listing"));
+    assert_eq!(typed[0].style.font_name.as_deref(), Some("Listing"));
+    // What a program printed is left as it is.
+    let listing = read_text("F3", "git commit -m fix_the_build");
+    assert!(listing[0].style.monospace && listing[0].protected);
     let prose = read("F1");
     assert!(!prose[0].style.monospace && !prose[0].protected);
 }

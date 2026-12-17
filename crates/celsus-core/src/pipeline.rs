@@ -441,6 +441,20 @@ pub fn translate_document(
     if fonts.is_empty() {
         return Err(PipelineError::NoFonts);
     }
+    // Turned pages are set upright first, so their text runs across and can be rewritten.
+    if let Some(bytes) = crate::upright::upright(doc)?
+        && let Ok(turned) = celsus_pdf::Document::load(bytes)
+    {
+        let count = turned.pages()?.len();
+        if count == doc.pages()?.len() {
+            for n in 1..=count {
+                if let Some(lines) = doc.read_lines(n) {
+                    turned.set_read_lines(n, lines);
+                }
+            }
+            return translate_document(&turned, fonts, provider, options, cache, progress, cancel);
+        }
+    }
     let pages = doc.pages()?;
     let mut wanted: Vec<usize> = if options.pages.is_empty() {
         (1..=pages.len()).collect()

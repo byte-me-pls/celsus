@@ -23,6 +23,7 @@ pub mod see;
 pub mod shape;
 pub mod translate;
 mod typeface;
+pub mod upright;
 
 pub use language::Language;
 pub use layout::{Align, BlockId, PageLayout, Rect, TextBlock, TextStyle};

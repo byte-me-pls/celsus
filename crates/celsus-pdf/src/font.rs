@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::cmap::CMap;
-use crate::document::Document;
+use crate::document::{Document, find};
 use crate::encoding::{BaseEncoding, glyph_name_to_unicode};
 use crate::object::{Dict, ObjRef, Object, get, numbers};
 
@@ -305,13 +305,20 @@ impl Font {
             BaseEncoding::Standard
         };
         let mut differences: Vec<(u8, Vec<u8>)> = Vec::new();
+        // A Type 1 font put into the file carries its own encoding, which stands wherever the font's dictionary
+        // names none: TeX's fonts keep their ligatures and accents there, on codes below 32.
+        let mut builtin = true;
         match doc.get_in(dict, "Encoding").as_deref() {
-            Some(Object::Name(n)) => base = BaseEncoding::from_name(n).unwrap_or(base),
+            Some(Object::Name(n)) => {
+                builtin = BaseEncoding::from_name(n).is_none();
+                base = BaseEncoding::from_name(n).unwrap_or(base)
+            }
             Some(Object::Dict(enc)) => {
                 if let Some(n) = doc
                     .get_in(enc, "BaseEncoding")
                     .and_then(|n| n.as_name().map(<[u8]>::to_vec))
                 {
+                    builtin &= BaseEncoding::from_name(&n).is_none();
                     base = BaseEncoding::from_name(&n).unwrap_or(base);
                 }
                 if let Some(diffs) = doc.get_in(enc, "Differences") {
@@ -339,6 +346,16 @@ impl Font {
                 text = Some((code as char).to_string());
             }
             self.simple_unicode[usize::from(code)] = text;
+        }
+        if builtin && !truetype {
+            for (code, name) in descriptor
+                .and_then(|d| type1_encoding(doc, d))
+                .unwrap_or_default()
+            {
+                if let Some(text) = glyph_name_to_unicode(&name) {
+                    self.simple_unicode[usize::from(code)] = Some(text);
+                }
+            }
         }
         let codes_by_number = codes_by_number(&differences);
         for (code, name) in differences {
@@ -437,6 +454,8 @@ impl Font {
                 }
             }
         }
+        // Without a list of widths every glyph has the default one, which says nothing of the font's pitch.
+        let listed_widths = !self.cid_widths.is_empty();
         if self.to_unicode.is_none()
             && let Some(program) = program
         {
@@ -446,7 +465,7 @@ impl Font {
                     let width = self.cid_widths.get(cid).copied();
                     (text.as_str(), width.unwrap_or(self.default_width))
                 }));
-                self.fixed_pitch |= even_pitch(&letters, None);
+                self.fixed_pitch |= listed_widths && even_pitch(&letters, None);
                 self.letters = letters;
             }
         }
@@ -456,7 +475,7 @@ impl Font {
                 let width = self.cid_widths.get(&cid).copied();
                 (text.as_str(), width.unwrap_or(self.default_width))
             }));
-            self.fixed_pitch |= even_pitch(&letters, None);
+            self.fixed_pitch |= listed_widths && even_pitch(&letters, None);
             self.letters = letters;
         }
     }
@@ -508,6 +527,46 @@ impl Font {
             })
             .collect()
     }
+}
+
+/// The encoding a Type 1 font put into the file gives itself, in the clear part of its program: `dup 12 /fi put`.
+/// None where it uses the standard encoding, or is no Type 1 font.
+fn type1_encoding(doc: &Document, descriptor: &Dict) -> Option<Vec<(u8, Vec<u8>)>> {
+    let stream = doc.get_in(descriptor, "FontFile")?.as_stream()?.clone();
+    let clear = doc
+        .get_in(&stream.dict, "Length1")
+        .and_then(|l| l.as_i64())
+        .unwrap_or(i64::MAX);
+    let data = doc.stream_data(&stream).ok()?;
+    builtin_encoding(&data[..(clear.max(0) as usize).min(data.len())])
+}
+
+/// The `dup code /name put` entries of the clear part of a Type 1 program.
+fn builtin_encoding(data: &[u8]) -> Option<Vec<(u8, Vec<u8>)>> {
+    let rest = &data[find(data, b"/Encoding")? + 9..];
+    if rest.trim_ascii_start().starts_with(b"StandardEncoding") {
+        return None;
+    }
+    let end = find(rest, b"readonly def")
+        .or_else(|| find(rest, b" def"))
+        .unwrap_or(rest.len());
+    let words: Vec<&[u8]> = rest[..end]
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut found = Vec::new();
+    for w in words.windows(4) {
+        if w[0] == b"dup"
+            && w[3] == b"put"
+            && let Some(name) = w[2].strip_prefix(b"/")
+            && let Some(code) = std::str::from_utf8(w[1])
+                .ok()
+                .and_then(|n| n.parse::<u8>().ok())
+        {
+            found.push((code, name.to_vec()));
+        }
+    }
+    (!found.is_empty()).then_some(found)
 }
 
 /// The text of each CID of a composite TrueType font, read from the font itself: its character map gives each
@@ -806,6 +865,22 @@ mod tex_tests {
         ])));
         // Too few to tell.
         assert!(!super::codes_by_number(&names(&[(97, "a97"), (98, "a98")])));
+    }
+
+    #[test]
+    fn a_type1_font_gives_its_own_encoding() {
+        let clear = b"%!PS-AdobeFont-1.0: CMR12\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n\
+                      dup 12 /fi put\ndup 13 /fl put\ndup 110 /n put\nreadonly def\ncurrentdict end\n";
+        let found = super::builtin_encoding(clear).unwrap();
+        assert_eq!(
+            found,
+            vec![
+                (12, b"fi".to_vec()),
+                (13, b"fl".to_vec()),
+                (110, b"n".to_vec())
+            ]
+        );
+        assert!(super::builtin_encoding(b"/Encoding StandardEncoding def").is_none());
     }
 
     #[test]

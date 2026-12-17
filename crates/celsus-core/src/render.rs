@@ -536,7 +536,14 @@ impl<'d> BookWriter<'d> {
                             .any(|body| place::within(&body.rect, &e.block.rect))),
                 // Words of a colour of their own read off a scan, light words on a band among them, stay within
                 // their box: past it the ground is another.
-                boxed: extracted.scans.contains(&e.block.id) && e.colour.is_some(),
+                // So do the words of a button or a tinted cell: one line in a box little taller than it, which
+                // would otherwise grow and push all below it down, away from what is drawn there.
+                boxed: (extracted.scans.contains(&e.block.id) && e.colour.is_some())
+                    || (e.block.lines.len() == 1
+                        && bodies.iter().any(|body| {
+                            place::within(&body.rect, &e.block.rect)
+                                && body.rect.height() < e.block.style.font_size * 3.0
+                        })),
             })
             .collect();
         let solved = place::solve_among(layout, obstacles, &bodies, &items, rtl);

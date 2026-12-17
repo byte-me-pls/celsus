@@ -1096,7 +1096,7 @@ pub fn extract_page_in(
         let source = join_lines(text_lines.iter().map(|l| l.text.as_str()));
         let letters = source.chars().filter(|c| c.is_alphabetic()).count();
         let protected = letters < 2
-            || style.monospace
+            || (style.monospace && !reads_as_prose(&source))
             || looks_like_code(&source)
             || looks_like_formula(&source)
             || text_lines.iter().all(|l| is_roman_numeral(l.text.trim()))
@@ -1367,6 +1367,25 @@ fn spelled_out(line: &str) -> Spelled {
 }
 
 /// A single token such as `getPushesFromPinNumber(int)`, `user_id` or `java.util.List`.
+/// Whether text set in a font of one pitch is sentences all the same, as a typed letter or a printed text file
+/// is: words of letters with the marks of prose, and none of the brackets, operators and comment marks of code.
+fn reads_as_prose(text: &str) -> bool {
+    if text.chars().any(|c| "{}[]<>=_\\/#*$|@`^~+".contains(c)) {
+        return false;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let wordy = words
+        .iter()
+        .filter(|w| {
+            let letters = w.chars().filter(|c| c.is_alphabetic()).count();
+            letters >= 2 && letters * 10 >= w.chars().count() * 7
+        })
+        .count();
+    // Lines of code are a few words each (`mov ecx, ebx`); lines of prose run on.
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count().max(1);
+    words.len() >= 4 * lines && wordy * 10 >= words.len() * 7
+}
+
 fn looks_like_code(text: &str) -> bool {
     let t = text.trim();
     if t.is_empty() || t.contains(char::is_whitespace) {
@@ -2295,6 +2314,18 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_sentences_are_prose_and_code_is_not() {
+        assert!(reads_as_prose("Beautiful is better than ugly."));
+        assert!(reads_as_prose(
+            "Dear Sir, we received your letter of May 3\nand will reply within the week."
+        ));
+        assert!(!reads_as_prose("mov ecx, ebx\ntest eax, eax"));
+        assert!(!reads_as_prose("for x in range(10): print(x)"));
+        assert!(!reads_as_prose("let total = a + b; // the sum"));
+        assert!(!reads_as_prose("0x1F 0x2A 0x3B 0x4C"));
+    }
 
     /// One row of text starting at `x`, one 5pt-wide glyph per character, then `number` with its right edge at
     /// `number_right`.

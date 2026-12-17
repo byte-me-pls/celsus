@@ -106,6 +106,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::panic::set_hook(Box::new(|_| {}));
     let start = std::time::Instant::now();
     let doc = celsus_pdf::Document::open(&input)?;
+    let doc = match celsus_core::upright::upright(&doc)? {
+        Some(bytes) => celsus_pdf::Document::load(bytes)?,
+        None => doc,
+    };
     let all = doc.pages()?;
     let mut read_by_ocr = Vec::new();
     if let Some(models) = &ocr {
