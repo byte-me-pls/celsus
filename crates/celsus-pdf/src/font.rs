@@ -90,9 +90,17 @@ impl Font {
         let subtype = get(dict, "Subtype")
             .and_then(Object::as_name)
             .unwrap_or(b"Type1");
+        // A Type 3 font need not have a BaseFont; its descriptor, or its own /Name, says which font it was made
+        // from (browsers write glyphs they draw as outlines that way).
         let base = doc
             .get_in(dict, "BaseFont")
             .and_then(|n| n.as_name().map(font_name))
+            .or_else(|| {
+                doc.get_in(dict, "FontDescriptor")
+                    .and_then(|d| d.as_dict().and_then(|d| doc.get_in(d, "FontName")))
+                    .or_else(|| doc.get_in(dict, "Name"))
+                    .and_then(|n| n.as_name().map(font_name))
+            })
             .unwrap_or_default();
         // Six letters by the rule; some writers put six hexadecimal digits there.
         let name = match base.split_once('+') {

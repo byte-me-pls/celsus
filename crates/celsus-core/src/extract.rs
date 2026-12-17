@@ -520,27 +520,38 @@ pub fn extract_page_in(
 
     // Nastaliq steps down each word from its first letter to its last, so its letters do not share a baseline
     // at all. A program that sets a line at a time draws it in one text object: the letters of one size in it
-    // are given the line's baseline, the middle of theirs, unless they spread over more than a line.
+    // are given the line's baseline, the middle of theirs, unless they spread over more than a line. (Size
+    // does not tell the letters of a line apart: browsers draw some of them as outlines, in a font of size 1.)
     {
-        let mut lines: HashMap<(usize, u32), Vec<usize>> = HashMap::new();
+        let mut lines: HashMap<usize, Vec<usize>> = HashMap::new();
         for (i, g) in glyphs.iter().enumerate() {
             let run = &content.runs[g.at.run];
-            if run.object != usize::MAX && run.font.name.contains("Nastaliq") {
-                lines
-                    .entry((run.object, (g.size * 4.0).round() as u32))
-                    .or_default()
-                    .push(i);
+            if run.object != usize::MAX && run.font.name.contains("Nastaliq") && !g.space {
+                lines.entry(run.object).or_default().push(i);
             }
         }
-        for members in lines.values() {
-            let mut at: Vec<f32> = members.iter().map(|&i| glyphs[i].baseline).collect();
-            at.sort_by(f32::total_cmp);
-            let size = glyphs[members[0]].size;
-            if at[at.len() - 1] - at[0] <= size * 1.3 {
-                let middle = at[at.len() / 2];
-                for &i in members {
-                    glyphs[i].baseline = middle;
+        for members in lines.values_mut() {
+            // A text object can hold more than one line (a heading that wraps): within a line the steps run
+            // on without a break, between lines there is a gap.
+            members.sort_by(|&a, &b| glyphs[a].baseline.total_cmp(&glyphs[b].baseline));
+            let mut sizes: Vec<f32> = members.iter().map(|&i| glyphs[i].size).collect();
+            sizes.sort_by(f32::total_cmp);
+            let size = sizes[sizes.len() / 2];
+            let mut start = 0;
+            for k in 1..=members.len() {
+                let end = k == members.len()
+                    || glyphs[members[k]].baseline - glyphs[members[k - 1]].baseline > size * 0.45;
+                if !end {
+                    continue;
                 }
+                let line = &members[start..k];
+                let middle = glyphs[line[line.len() / 2]].baseline;
+                if glyphs[line[line.len() - 1]].baseline - glyphs[line[0]].baseline <= size * 1.3 {
+                    for &i in line {
+                        glyphs[i].baseline = middle;
+                    }
+                }
+                start = k;
             }
         }
     }
