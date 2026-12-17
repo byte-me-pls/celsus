@@ -25,6 +25,7 @@ use crate::layout::{BlockId, Rect, TextBlock, TextStyle};
 use crate::mirror;
 use crate::place;
 use crate::shape::Shaper;
+use crate::widen;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "reason")]
@@ -157,6 +158,10 @@ impl<'d> BookWriter<'d> {
             /// The colour to write in, where it is not the block's own.
             colour: Option<u32>,
         }
+        // The page with the new widths of its tables, where any were given: declared here so that it lasts as
+        // long as the entries that refer to its blocks.
+        let widened_layout: crate::layout::PageLayout;
+        let widened_obstacles: Vec<Rect>;
         let mut entries: Vec<Entry> = Vec::new();
         for (id, text) in translations {
             let text = text.trim();
@@ -509,11 +514,89 @@ impl<'d> BookWriter<'d> {
             seen_obstacles = obstacles.iter().chain(&found).copied().collect();
             seen_obstacles.as_slice()
         };
-        let items: Vec<place::Item> = entries
+        // Tables whose columns are too narrow for their translations take room from columns that have some to
+        // spare. Not on a page whose columns change places, nor on a scanned one, nor where the content is long
+        // (it is drawn once more for each piece of a table).
+        let tables: Vec<widen::Plan> = if plan.is_none()
+            && !rtl
+            && page.rotate % 360 == 0
+            && extracted.scans.is_empty()
+            && extracted
+                .content
+                .data
+                .get(&Source::Page)
+                .is_none_or(|d| d.len() <= HEAVY_CONTENT / 4)
+        {
+            let wants: Vec<widen::Want> = entries
+                .iter()
+                .zip(&shapers)
+                .filter(|(e, _)| !e.companion && e.initial.is_empty())
+                .filter(|(e, _)| e.block.lines.len() == 1 || e.block.keeps_lines())
+                .filter_map(|(e, shaper)| {
+                    let b = e.block;
+                    let widest = e
+                        .text
+                        .split('\n')
+                        .map(|l| shaper.width(l, b.style.font_size))
+                        .fold(0.0, f32::max);
+                    let more = widest - b.rect.width();
+                    let block = layout.blocks.iter().position(|x| x.id == b.id)?;
+                    (more > 0.5).then_some(widen::Want { block, more })
+                })
+                .collect();
+            if wants.is_empty() {
+                Vec::new()
+            } else {
+                let ink = table_ink(&extracted.content, page.crop_box);
+                // Text drawn by a form would be drawn by every piece: such a table is left as it is.
+                let from_forms: Vec<(f32, f32)> = extracted
+                    .content
+                    .runs
+                    .iter()
+                    .filter(|r| r.source != Source::Page)
+                    .flat_map(|r| r.glyphs.iter())
+                    .map(|g| {
+                        let [x0, y0, x1, y1] = g.bounds;
+                        (
+                            (x0 + x1) / 2.0 - page.crop_box[0] as f32,
+                            page.crop_box[3] as f32 - (y0 + y1) / 2.0,
+                        )
+                    })
+                    .collect();
+                widen::plan(layout, &wants, &ink)
+                    .into_iter()
+                    .filter(|t| !from_forms.iter().any(|&(x, y)| t.holds(x, y)))
+                    .collect()
+            }
+        } else {
+            Vec::new()
+        };
+        let mut tables = tables;
+        let shifted = |r: &Rect| tables.iter().fold(*r, |r, t| t.rect(&r));
+        let wide: Option<(crate::layout::PageLayout, Vec<Rect>, Vec<place::Body>)> =
+            (!tables.is_empty()).then(|| {
+                let mut moved = layout.clone();
+                for t in &tables {
+                    t.apply(&mut moved);
+                }
+                let bodies: Vec<place::Body> = bodies
+                    .iter()
+                    .map(|b| place::Body {
+                        rect: shifted(&b.rect),
+                        movable: b.movable,
+                    })
+                    .collect();
+                (moved, obstacles.iter().map(shifted).collect(), bodies)
+            });
+        // The items to place, for the blocks where they stand and the bodies around them.
+        macro_rules! items_of {
+            ($blocks:expr, $bodies:expr) => {
+            entries
             .iter()
             .zip(&shapers)
-            .map(|(e, shaper)| place::Item {
-                block: e.block,
+            .zip($blocks.iter())
+            .map(|((e, shaper), &block)| place::Item {
+                block,
                 text: &e.text,
                 measure: shaper,
                 companion: e.companion,
@@ -529,25 +612,101 @@ impl<'d> BookWriter<'d> {
                         }
                     }),
                 // What a scanned figure holds inside its box is not known: text in there stays in its place.
-                confined: extracted.scans.contains(&e.block.id)
+                confined: extracted.scans.contains(&block.id)
                     && (picture.is_none()
-                        || bodies
+                        || $bodies
                             .iter()
-                            .any(|body| place::within(&body.rect, &e.block.rect))),
+                            .any(|body| place::within(&body.rect, &block.rect))),
                 // Words of a colour of their own read off a scan, light words on a band among them, stay within
                 // their box: past it the ground is another.
                 // So do the words of a button or a tinted cell: one line in a box little taller than it, which
                 // would otherwise grow and push all below it down, away from what is drawn there.
-                boxed: (extracted.scans.contains(&e.block.id) && e.colour.is_some())
-                    || (e.block.lines.len() == 1
-                        && bodies.iter().any(|body| {
-                            place::within(&body.rect, &e.block.rect)
-                                && body.rect.height() < e.block.style.font_size * 3.0
+                boxed: (extracted.scans.contains(&block.id) && e.colour.is_some())
+                    || (block.lines.len() == 1
+                        && $bodies.iter().any(|body| {
+                            place::within(&body.rect, &block.rect)
+                                && body.rect.height() < block.style.font_size * 3.0
                         })),
             })
-            .collect();
-        let solved = place::solve_among(layout, obstacles, &bodies, &items, rtl);
-        drop(items);
+            .collect()
+        };
+        }
+        // How much the translations had to give up: the size they lost, by their length, and those that could
+        // not be placed at all.
+        let cost = |solved: &place::Solved| -> f32 {
+            entries
+                .iter()
+                .zip(&solved.placed)
+                .filter(|(e, _)| !e.companion)
+                .map(|(e, placed)| {
+                    let chars = e.text.chars().count() as f32;
+                    match placed {
+                        Some(p) => (1.0 - p.size / e.block.style.font_size).max(0.0) * chars,
+                        None => 2.0 * chars,
+                    }
+                })
+                .sum()
+        };
+        let blocks: Vec<&TextBlock> = entries.iter().map(|e| e.block).collect();
+        let solved = {
+            let items: Vec<place::Item> = items_of!(blocks, bodies);
+            place::solve_among(layout, obstacles, &bodies, &items, rtl)
+        };
+        // The tables are given their new widths only where the page reads better for it.
+        let (solved, _, _, bodies) = match wide {
+            Some((moved, moved_obstacles, moved_bodies)) => {
+                let blocks: Vec<&TextBlock> = entries
+                    .iter()
+                    .map(|e| {
+                        moved
+                            .blocks
+                            .iter()
+                            .find(|b| b.id == e.block.id)
+                            .unwrap_or(e.block)
+                    })
+                    .collect();
+                let widened = {
+                    let items: Vec<place::Item> = items_of!(blocks, moved_bodies);
+                    place::solve_among(&moved, &moved_obstacles, &moved_bodies, &items, rtl)
+                };
+                // A table goes down only with a body that holds all of it, and is cut no further than that body
+                // reaches. Any other body that moved and lies across it would be drawn in two places.
+                let mut fits = true;
+                for t in tables.iter_mut() {
+                    for (body, by) in moved_bodies.iter().zip(&widened.moved) {
+                        if by.abs() <= 0.3 || !body.rect.overlaps(&t.rect, 0.0) {
+                            continue;
+                        }
+                        let was = Rect {
+                            x0: body.rect.x0 - 1.0,
+                            y0: body.rect.y0 - 1.0,
+                            x1: body.rect.x1 + 1.0,
+                            y1: body.rect.y1 + 1.0,
+                        };
+                        fits &= t.tighten(&was);
+                    }
+                }
+                if fits && cost(&widened) + 0.5 < cost(&solved) {
+                    widened_layout = moved;
+                    widened_obstacles = moved_obstacles;
+                    for e in entries.iter_mut() {
+                        if let Some(b) = widened_layout.blocks.iter().find(|b| b.id == e.block.id) {
+                            e.block = b;
+                        }
+                    }
+                    (
+                        widened,
+                        &widened_layout,
+                        widened_obstacles.as_slice(),
+                        moved_bodies,
+                    )
+                } else {
+                    tables.clear();
+                    (solved, layout, obstacles, bodies)
+                }
+            }
+            None => (solved, layout, obstacles, bodies),
+        };
         let placed = solved.placed;
         // The bodies that moved: where each was, with a point of the paper around it, how far down it went (or
         // up, counted below nothing), and the colour of the paper it leaves behind.
@@ -570,6 +729,17 @@ impl<'d> BookWriter<'d> {
                     y1: r.y1 + 1.0,
                 };
                 (was, *by, paper.unwrap_or([255; 3]))
+            })
+            .collect();
+
+        // How far each table went down with the body it stands in.
+        let table_dy: Vec<f32> = tables
+            .iter()
+            .map(|t| {
+                moves
+                    .iter()
+                    .find(|(was, _, _)| place::within(was, &t.rect))
+                    .map_or(0.0, |(_, by, _)| *by)
             })
             .collect();
 
@@ -652,7 +822,11 @@ impl<'d> BookWriter<'d> {
                 || moves
                     .iter()
                     .any(|(was, by, _)| was.union(&lowered(was, *by)).overlaps(&reach, -2.0));
-            let at = if in_column.contains(&b.id) || scan || by_a_move {
+            // And text in a table cut into pieces: its original place is drawn somewhere else.
+            let in_table = tables
+                .iter()
+                .any(|t| t.holds((b.rect.x0 + b.rect.x1) / 2.0, (b.rect.y0 + b.rect.y1) / 2.0));
+            let at = if in_column.contains(&b.id) || scan || by_a_move || in_table {
                 None
             } else {
                 insertion_point(content, refs)
@@ -901,8 +1075,41 @@ impl<'d> BookWriter<'d> {
             }
             out
         };
+        // On a page whose tables were cut into pieces, each piece is drawn without the text of the others, and
+        // what is not in a table without the text of any.
+        let of_glyph = |r: usize, g: usize| -> Option<(usize, usize)> {
+            let [x0, y0, x1, y1] = content.runs[r].glyphs[g].bounds;
+            let (x, y) = ((x0 + x1) / 2.0 - cx0 as f32, cy1 as f32 - (y0 + y1) / 2.0);
+            tables.iter().enumerate().find_map(|(t, plan)| {
+                plan.holds(x, y)
+                    .then(|| (t, plan.piece_at(x, y).unwrap_or(usize::MAX)))
+            })
+        };
+        let in_pieces = |which: Option<(usize, usize)>| {
+            let mut out = removals.clone();
+            for (r, run) in content.runs.iter().enumerate() {
+                if run.source != Source::Page {
+                    continue;
+                }
+                for g in 0..run.glyphs.len() {
+                    if of_glyph(r, g) != which {
+                        out.entry(r).or_default().insert(g);
+                    }
+                }
+            }
+            out
+        };
         let mut edited = match &plan {
             Some(plan) => edit(content, &without(plan, None), &insertions),
+            None if !tables.is_empty() => {
+                let mut set = in_pieces(None);
+                if !moves.is_empty() {
+                    for (r, glyphs) in apart(None) {
+                        set.entry(r).or_default().extend(glyphs);
+                    }
+                }
+                edit(content, &set, &insertions)
+            }
             None if !moves.is_empty() => edit(content, &apart(None), &insertions),
             None => edit(content, &removals, &insertions),
         };
@@ -996,7 +1203,28 @@ impl<'d> BookWriter<'d> {
             forms.push((name, form));
         };
         let mut stream = Vec::new();
+        // The strip of a table from `x0` to `x1`, `dy` lower than it was.
+        let strip = |t: &widen::Plan, x0: f32, x1: f32, dy: f32| {
+            format!(
+                "{} {} {} {} re\n",
+                real(cx0 + f64::from(x0)),
+                real(cy1 - f64::from(t.rect.y1 + dy)),
+                real(f64::from(x1 - x0)),
+                real(f64::from(t.rect.y1 - t.rect.y0))
+            )
+        };
         match &plan {
+            None if !tables.is_empty() => {
+                // What stays: everything but the tables.
+                let mut rest = String::from("q\n-32768 -32768 65536 65536 re\n");
+                for t in &tables {
+                    rest.push_str(&strip(t, t.rect.x0, t.rect.x1, 0.0));
+                }
+                rest.push_str("W* n\n");
+                stream.extend_from_slice(rest.as_bytes());
+                wrapped(&mut stream, &original);
+                stream.extend_from_slice(b"Q\n");
+            }
             None => wrapped(&mut stream, &original),
             Some(plan) => {
                 // The strip of a column in each stretch of the page where the columns stand, moved by `dx`.
@@ -1117,14 +1345,73 @@ impl<'d> BookWriter<'d> {
                 )
                 .unwrap();
             }
-            writeln!(lead, "W n\n1 0 0 1 0 {} cm", real(f64::from(-step))).unwrap();
-            let own = edit(content, &apart(Some(n)), &[])
+            // A table that went down with a body is drawn in pieces of its own: it is left out here.
+            let mut clip = "W";
+            for (ti, t) in tables.iter().enumerate() {
+                if step_of(table_dy[ti]) == Some(n) {
+                    lead.push_str(&strip(t, t.rect.x0, t.rect.x1, *step));
+                    clip = "W*";
+                }
+            }
+            writeln!(lead, "{clip} n\n1 0 0 1 0 {} cm", real(f64::from(-step))).unwrap();
+            let mut set = apart(Some(n));
+            if !tables.is_empty() {
+                for (r, glyphs) in in_pieces(None) {
+                    set.entry(r).or_default().extend(glyphs);
+                }
+            }
+            let own = edit(content, &set, &[])
                 .remove(&Source::Page)
                 .or_else(|| extracted.content.data.get(&Source::Page).cloned())
                 .unwrap_or_default();
             stream.extend_from_slice(lead.as_bytes());
             moved(&mut self.saver, &mut stream, &own);
             stream.extend_from_slice(b"Q\n");
+        }
+        // The tables, cut into pieces, each piece in its new place: after the bodies that moved, as a table may
+        // have gone down with the one it stands in.
+        if !tables.is_empty() {
+            let page_of = |set: &BTreeMap<usize, BTreeSet<usize>>| {
+                edit(content, set, &[])
+                    .remove(&Source::Page)
+                    .or_else(|| extracted.content.data.get(&Source::Page).cloned())
+                    .unwrap_or_default()
+            };
+            let bare = page_of(&in_pieces(Some((usize::MAX, usize::MAX))));
+            for (ti, t) in tables.iter().enumerate() {
+                let dy = table_dy[ti];
+                // Each piece in its new place.
+                for (pi, piece) in t.pieces.iter().enumerate() {
+                    if piece.x1 - piece.x0 < 0.01 {
+                        continue;
+                    }
+                    let own = page_of(&in_pieces(Some((ti, pi))));
+                    let lead = format!(
+                        "q\n{}W n\n1 0 0 1 {} {} cm\n",
+                        strip(t, piece.x0 + piece.dx, piece.x1 + piece.dx, dy),
+                        real(f64::from(piece.dx)),
+                        real(f64::from(-dy))
+                    );
+                    stream.extend_from_slice(lead.as_bytes());
+                    moved(&mut self.saver, &mut stream, &own);
+                    stream.extend_from_slice(b"Q\n");
+                }
+                // The slivers drawn wider, with no text in them.
+                for f in &t.fillers {
+                    let k = f64::from(f.to.1 - f.to.0) / f64::from(f.from.1 - f.from.0);
+                    let e = (cx0 + f64::from(f.to.0)) - (cx0 + f64::from(f.from.0)) * k;
+                    let lead = format!(
+                        "q\n{}W n\n{} 0 0 1 {} {} cm\n",
+                        strip(t, f.to.0, f.to.1, dy),
+                        real(k),
+                        real(e),
+                        real(f64::from(-dy))
+                    );
+                    stream.extend_from_slice(lead.as_bytes());
+                    moved(&mut self.saver, &mut stream, &bare);
+                    stream.extend_from_slice(b"Q\n");
+                }
+            }
         }
         if !whites_after.is_empty() {
             stream.extend_from_slice(format!("q\n{whites_after}Q\n").as_bytes());
@@ -1578,6 +1865,40 @@ impl Measure for Styled<'_> {
     fn descent(&self) -> f32 {
         self.shapers[0].descent()
     }
+}
+
+/// What is drawn on a page, for cutting its tables: letters, pictures and curves may not be cut through, the
+/// sides of boxes and rules may not be stretched.
+fn table_ink(content: &PageContent, crop: [f64; 4]) -> widen::Ink {
+    let [cx0, _, _, cy1] = crop.map(|v| v as f32);
+    let to_rect = |b: &[f32; 4]| Rect {
+        x0: b[0] - cx0,
+        y0: cy1 - b[3],
+        x1: b[2] - cx0,
+        y1: cy1 - b[1],
+    };
+    let mut ink = widen::Ink::default();
+    for run in content
+        .runs
+        .iter()
+        .filter(|r| r.render_mode != 3 && r.render_mode != 7)
+    {
+        ink.solid.extend(
+            run.glyphs
+                .iter()
+                .filter(|g| g.visible && !g.text.trim().is_empty())
+                .map(|g| to_rect(&g.bounds)),
+        );
+    }
+    for p in &content.paths {
+        if p.is_rect {
+            ink.boxes.push(to_rect(&p.bounds));
+        } else {
+            ink.solid.push(to_rect(&p.bounds));
+        }
+    }
+    ink.solid.extend(content.images.iter().map(to_rect));
+    ink
 }
 
 fn refill_leader(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Option<String> {
