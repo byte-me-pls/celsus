@@ -721,9 +721,12 @@ fn build(
         }
         let beside = |o: &Rect| o.y0 < r.y1 && o.y1 > r.y0;
         for o in obstacles.iter().filter(|o| beside(o)) {
-            if o.x0 >= r.x1 - 0.5 {
+            // The box of a line is the box of its font, which can reach past a rule its letters stop short
+            // of: a rule standing near an edge of the line, not across its middle, is the edge of its cell.
+            let rule = o.width() <= 1.5 && o.height() >= size0;
+            if o.x0 >= r.x1 - 0.5 || (rule && o.x0 >= r.x1 - size0 * 0.6) {
                 lim_r = lim_r.min(o.x0 - gap);
-            } else if o.x1 <= r.x0 + 0.5 {
+            } else if o.x1 <= r.x0 + 0.5 || (rule && o.x1 <= r.x0 + size0 * 0.6) {
                 lim_l = lim_l.max(o.x1 + gap);
             }
         }
@@ -2041,6 +2044,33 @@ mod tests {
         ]);
         let out = solve_page(&layout, &[("a", words(9.0))]);
         assert!(out[0].is_none());
+    }
+
+    #[test]
+    fn a_cell_stops_at_the_rule_its_box_reaches_past() {
+        // The box of the line runs 3pt past the rule of its cell, as the box of a font can.
+        let layout = page(vec![block("cell", 50.0, 150.0, 100.0, 1, false)]);
+        let rule = Rect {
+            x0: 147.0,
+            y0: 80.0,
+            x1: 147.5,
+            y1: 140.0,
+        };
+        let text = "abcdefghij klmnopqrstu abcdefg".to_string();
+        let items = [Item {
+            block: &layout.blocks[0],
+            text: &text,
+            measure: &Mono,
+            companion: false,
+            initial: None,
+            confined: false,
+            boxed: false,
+        }];
+        let out = solve(&layout, &[rule], &items, false);
+        let p = out[0].as_ref().unwrap();
+        for l in &p.lines {
+            assert!(l.x + l.width <= 150.5, "{} past the rule", l.x + l.width);
+        }
     }
 
     #[test]
