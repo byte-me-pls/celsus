@@ -641,7 +641,17 @@ pub fn extract_page_in(
                     && (prev.size - g.size).abs() < 0.05
                     && step > 0.3
                     && step > (g.rect.x0 - prev.rect.x0) * 0.04;
-                let by_shape = gap > size * 1.6
+                // A Chinese or Japanese label of two or three characters is often spread out to the width of
+                // the longer labels around it (姓　　名): its characters stand far apart and are one word.
+                let ideograph = |t: &str| t.chars().all(is_ideograph) && !t.is_empty();
+                let spread_label = ideograph(&prev.text)
+                    && ideograph(&g.text)
+                    && gap < size * 5.0
+                    && current.iter().filter(|&&k| !glyphs[k].space).count() <= 2
+                    && current
+                        .iter()
+                        .all(|&k| glyphs[k].space || ideograph(&glyphs[k].text));
+                let by_shape = (gap > size * 1.6 && !spread_label)
                     || stepped
                     || gutters.contains(&(ri, i))
                     || (new_word
@@ -2078,6 +2088,11 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
     for row in rows.iter_mut() {
         row.sort_by(|&a, &b| glyphs[a].rect.x0.total_cmp(&glyphs[b].rect.x0));
     }
+}
+
+/// The characters of Chinese and Japanese writing (not their punctuation).
+fn is_ideograph(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}')
 }
 
 /// Letters of the scripts written from right to left.
