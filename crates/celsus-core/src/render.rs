@@ -586,7 +586,14 @@ impl<'d> BookWriter<'d> {
                         movable: b.movable,
                     })
                     .collect();
-                (moved, obstacles.iter().map(shifted).collect(), bodies)
+                let rules = tables
+                    .iter()
+                    .flat_map(|t| t.rules.iter().map(|r| t.rect(r)));
+                (
+                    moved,
+                    obstacles.iter().map(shifted).chain(rules).collect(),
+                    bodies,
+                )
             });
         // The items to place, for the blocks where they stand and the bodies around them.
         macro_rules! items_of {
@@ -1388,7 +1395,12 @@ impl<'d> BookWriter<'d> {
                     let own = page_of(&in_pieces(Some((ti, pi))));
                     let lead = format!(
                         "q\n{}W n\n1 0 0 1 {} {} cm\n",
-                        strip(t, piece.x0 + piece.dx, piece.x1 + piece.dx, dy),
+                        strip(
+                            t,
+                            piece.x0 + piece.dx - widen::OVERLAP,
+                            piece.x1 + piece.dx + widen::OVERLAP,
+                            dy
+                        ),
                         real(f64::from(piece.dx)),
                         real(f64::from(-dy))
                     );
@@ -1402,7 +1414,7 @@ impl<'d> BookWriter<'d> {
                     let e = (cx0 + f64::from(f.to.0)) - (cx0 + f64::from(f.from.0)) * k;
                     let lead = format!(
                         "q\n{}W n\n{} 0 0 1 {} {} cm\n",
-                        strip(t, f.to.0, f.to.1, dy),
+                        strip(t, f.to.0 - widen::OVERLAP, f.to.1 + widen::OVERLAP, dy),
                         real(k),
                         real(e),
                         real(f64::from(-dy))

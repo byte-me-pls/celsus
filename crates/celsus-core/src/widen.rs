@@ -52,6 +52,8 @@ pub struct Plan {
     pub rect: Rect,
     /// The box of the table's text.
     pub core: Rect,
+    /// The upright rules of the table, where they were: text that grows keeps clear of them.
+    pub rules: Vec<Rect>,
     /// From left to right; together they span `rect`, less what is left out.
     pub pieces: Vec<Piece>,
     pub fillers: Vec<Filler>,
@@ -60,13 +62,16 @@ pub struct Plan {
 }
 
 /// The least room left between a column's text and what stands next to it.
-const GAP: f32 = 3.0;
+const GAP: f32 = 4.0;
 /// Strips narrower than this are not cut.
 const NARROWEST: f32 = 2.5;
 /// The sliver that is drawn wider.
 const SLIVER: f32 = 0.8;
 /// Room that is not worth moving the table for.
 const LEAST: f32 = 1.5;
+/// Pieces are drawn this much past where they meet, inside the empty strips, so that no hairline shows
+/// between them.
+pub const OVERLAP: f32 = 0.35;
 /// So much of the page beside a table's text is taken as its margin: it is neither given nor taken.
 const MARGIN: f32 = 24.0;
 
@@ -328,7 +333,7 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
     // Each block given room takes its part of what its strip has now.
     let share = |k: usize, mine: f32| -> f32 {
         let total = used(k);
-        if total <= 0.0 {
+        if total <= 0.0 || !inner(k) {
             return 0.0;
         }
         mine * ((free(k) + grown[k]) / total).min(1.0)
@@ -348,9 +353,24 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
             (l + r > 0.0).then_some((block, l, r))
         })
         .collect();
+    // The sides of its boxes: a rule is a box little wider than nothing, a frame a box with two sides.
+    let rules = ink
+        .boxes
+        .iter()
+        .filter(|b| crosses(b, y0, y1) && b.height() >= 6.0)
+        .flat_map(|b| {
+            [b.x0, b.x1].map(|x| Rect {
+                x0: x - 0.3,
+                x1: x + 0.3,
+                ..*b
+            })
+        })
+        .filter(|r| inside(r.x0) && inside(r.x1))
+        .collect();
     Some(Plan {
         rect: Rect { x0, y0, x1, y1 },
         core: *table,
+        rules,
         pieces,
         fillers,
         room,
@@ -582,6 +602,36 @@ mod tests {
                 &ink
             )
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn text_against_the_frame_is_given_no_room_beyond_it() {
+        let (mut layout, ink) = table();
+        // The figures run on to the frame, and a line of them is longer than it.
+        for b in layout.blocks.iter_mut().filter(|b| b.align == Align::Right) {
+            b.align = Align::Left;
+            b.rect.x0 = 200.0;
+            b.rect.x1 = 304.5;
+        }
+        let wants = [
+            Want {
+                block: 0,
+                more: 30.0,
+            },
+            Want {
+                block: 1,
+                more: 20.0,
+            },
+        ];
+        let plans = plan(&layout, &wants, &ink);
+        assert_eq!(plans.len(), 1);
+        let mut moved = layout.clone();
+        plans[0].apply(&mut moved);
+        assert!(
+            moved.blocks[1].rect.x1 <= 305.0,
+            "{:?}",
+            moved.blocks[1].rect
         );
     }
 }
