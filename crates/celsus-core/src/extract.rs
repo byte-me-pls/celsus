@@ -1941,6 +1941,13 @@ const RAISED: &str = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉ�
 const PLAIN_LOWERED: &str = "0123456789+-=()aehijklmnoprstuvx";
 const LOWERED: &str = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ";
 
+/// The signs that mark a footnote or an author's affiliation (∗, †, ‡, §, ¶, #). Unicode has no raised form of
+/// them, so they go into the line as they are: left where they stood, they would land inside the words of a
+/// translation whose names are longer or shorter.
+fn is_note_sign(c: char) -> bool {
+    matches!(c, '*' | '∗' | '⋆' | '★' | '†' | '‡' | '§' | '¶' | '#' | '♯' | '♮' | '♭' | '‖' | ',')
+}
+
 fn script_form(c: char, raised: bool) -> Option<char> {
     let c = if matches!(c, '−' | '–') { '-' } else { c };
     let (plain, set) = if raised {
@@ -2006,7 +2013,7 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
                     glyphs[i]
                         .text
                         .chars()
-                        .map(|c| script_form(c, raised))
+                        .map(|c| script_form(c, raised).or_else(|| (raised && is_note_sign(c)).then_some(c)))
                         .collect()
                 })
                 .collect();

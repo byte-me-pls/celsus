@@ -577,3 +577,14 @@ fn a_line_of_hebrew_is_read_from_right_to_left_with_its_number_as_written() {
     }
     assert_eq!(blocks(&content), vec!["שלום 2026".to_string()]);
 }
+
+#[test]
+fn a_footnote_sign_goes_with_the_name_it_is_set_against() {
+    // An author's name with a raised asterisk for the affiliation: the sign has no raised form in Unicode, and
+    // left on a row of its own it would stay where it was drawn while the translated name grows or shrinks.
+    let content = "BT /F1 12 Tf 72 700 Td (Andreas Gal) Tj ET \
+                   BT /F1 7 Tf 139 705 Td (*) Tj ET \
+                   BT /F1 12 Tf 146 700 Td (and Brendan Eich) Tj ET";
+    let text = blocks(content).join(" ");
+    assert!(text.contains("Gal*"), "{text}");
+}
