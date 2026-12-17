@@ -545,6 +545,7 @@ pub fn extract_page_in(
                     continue;
                 }
                 let line = &members[start..k];
+                // The words step down to the line's baseline, where each ends: it lies low among them.
                 let middle = glyphs[line[line.len() / 2]].baseline;
                 if glyphs[line[line.len() - 1]].baseline - glyphs[line[0]].baseline <= size * 1.3 {
                     for &i in line {
@@ -933,11 +934,23 @@ pub fn extract_page_in(
             let leading = line.baseline - prev.baseline;
             let overlap = line.rect.x0 < prev.rect.x1 && line.rect.x1 > prev.rect.x0;
             let similar = (prev.size - line.size).abs() <= size * 0.15;
+            // Nastaliq is set with lines twice as far apart as its size, and its letters reach far above
+            // and below them: the boxes of two of its lines lie on each other.
+            let nastaliq = |l: &Line| {
+                l.glyphs.iter().any(|&i| {
+                    content.runs[glyphs[i].at.run]
+                        .font
+                        .name
+                        .contains("Nastaliq")
+                })
+            };
+            let steep = nastaliq(prev) && nastaliq(line);
+            let (overlaps, apart) = if steep { (1.8, 2.6) } else { (0.4, 2.0) };
             if !(overlap
                 && similar
-                && gap > -size * 0.4
+                && gap > -size * overlaps
                 && gap < size * 0.9
-                && leading < size * 2.0)
+                && leading < size * apart)
             {
                 return false;
             }
@@ -1206,8 +1219,12 @@ pub fn extract_page_in(
             let g0 = &head.glyphs[r.glyph];
             let reach = head.size * 1.5;
             let near = |run: &celsus_pdf::interp::TextRun, g: &celsus_pdf::interp::PlacedGlyph| {
-                (run.size - head.size).abs() <= head.size * 0.2
-                    && (g.origin.1 - g0.origin.1).abs() <= head.size * 0.5
+                // In the text object of its letter a mark may be drawn from a font of another size (browsers
+                // draw some as outlines in a font of size 1), and the dots of Nastaliq stand well off the
+                // letter's baseline.
+                let same = run.object == head.object && head.object != usize::MAX;
+                (same || (run.size - head.size).abs() <= head.size * 0.2)
+                    && (g.origin.1 - g0.origin.1).abs() <= head.size * if same { 1.0 } else { 0.5 }
                     && g.bounds[0] <= g0.bounds[2] + reach
                     && g.bounds[2] >= g0.bounds[0] - reach
             };
