@@ -1945,7 +1945,10 @@ const LOWERED: &str = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢ
 /// them, so they go into the line as they are: left where they stood, they would land inside the words of a
 /// translation whose names are longer or shorter.
 fn is_note_sign(c: char) -> bool {
-    matches!(c, '*' | '∗' | '⋆' | '★' | '†' | '‡' | '§' | '¶' | '#' | '♯' | '♮' | '♭' | '‖' | ',')
+    matches!(
+        c,
+        '*' | '∗' | '⋆' | '★' | '†' | '‡' | '§' | '¶' | '#' | '♯' | '♮' | '♭' | '‖' | ','
+    )
 }
 
 fn script_form(c: char, raised: bool) -> Option<char> {
@@ -2013,7 +2016,10 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
                     glyphs[i]
                         .text
                         .chars()
-                        .map(|c| script_form(c, raised).or_else(|| (raised && is_note_sign(c)).then_some(c)))
+                        .map(|c| {
+                            script_form(c, raised)
+                                .or_else(|| (raised && is_note_sign(c)).then_some(c))
+                        })
                         .collect()
                 })
                 .collect();

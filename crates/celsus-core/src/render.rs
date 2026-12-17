@@ -317,12 +317,15 @@ impl<'d> BookWriter<'d> {
                             .any(|s| name.contains(s))
                 });
             let chain = fonts.chain_for(&b.style, script);
-            if !plain
-                || chain.is_empty()
-                || !Shaper::new(fonts, chain.clone(), false)
-                    .missing(text)
-                    .is_empty()
-            {
+            if !plain || chain.is_empty() {
+                continue;
+            }
+            let shaper = Shaper::new(fonts, chain.clone(), false);
+            // Drawn again in a face much wider than the document's own (digits of an Arabic face are small),
+            // the number would stand out from the ones of the rows around it, which are not drawn again.
+            let wide = crate::fit::Measure::width(&shaper, text, b.style.font_size)
+                > b.lines[0].rect.width() * 1.15 + 0.5;
+            if wide || !shaper.missing(text).is_empty() {
                 continue;
             }
             entries.push(Entry {

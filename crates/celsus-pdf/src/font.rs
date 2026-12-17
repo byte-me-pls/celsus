@@ -92,7 +92,7 @@ impl Font {
             .unwrap_or(b"Type1");
         let base = doc
             .get_in(dict, "BaseFont")
-            .and_then(|n| n.as_name().map(|n| String::from_utf8_lossy(n).into_owned()))
+            .and_then(|n| n.as_name().map(font_name))
             .unwrap_or_default();
         // Six letters by the rule; some writers put six hexadecimal digits there.
         let name = match base.split_once('+') {
@@ -201,6 +201,14 @@ impl Font {
                 "caslon",
                 "baskerville",
                 "roman",
+                // Chinese, Japanese and Korean faces with serifs: Song, Ming, Mincho, Kai, Batang.
+                "simsun",
+                "song",
+                "ming",
+                "mincho",
+                "kaiti",
+                "batang",
+                "myungjo",
             ]
             .iter()
             .any(|k| lower.contains(k) && !lower.contains("sans"));
@@ -910,5 +918,71 @@ mod tex_tests {
         assert_eq!(super::width_range(0, i64::MAX), None);
         assert_eq!(super::width_range(0, 0x10000), None);
         assert_eq!(super::width_range(5, 4), None);
+    }
+}
+
+/// A font's name as text. Chinese and Japanese files often name their fonts in the local encoding (宋体 in GBK,
+/// ＭＳ 明朝 in Shift JIS), which reads as nothing: the usual ones are given their Latin names, which say what
+/// kind of face they are.
+fn font_name(raw: &[u8]) -> String {
+    const LOCAL: &[(&[u8], &str)] = &[
+        (b"\xD0\xC2\xCB\xCE\xCC\xE5", "NSimSun"),
+        (b"\xCB\xCE\xCC\xE5", "SimSun"),
+        (b"\xB7\xC2\xCB\xCE", "FangSong"),
+        (b"\xBF\xAC\xCC\xE5", "KaiTi"),
+        (b"\xCE\xA2\xC8\xED\xD1\xC5\xBA\xDA", "Microsoft YaHei"),
+        (b"\xBA\xDA\xCC\xE5", "SimHei"),
+        (b"\x96\xBE\x92\xA9", "Mincho"),
+        (b"\x83\x53\x83\x56\x83\x62\x83\x4E", "Gothic"),
+    ];
+    const WRITTEN: &[(&str, &str)] = &[
+        ("新宋体", "NSimSun"),
+        ("宋体", "SimSun"),
+        ("仿宋", "FangSong"),
+        ("楷体", "KaiTi"),
+        ("微软雅黑", "Microsoft YaHei"),
+        ("黑体", "SimHei"),
+        ("明朝", "Mincho"),
+        ("明體", "MingLiU"),
+        ("细明", "MingLiU"),
+        ("ゴシック", "Gothic"),
+        ("바탕", "Batang"),
+        ("명조", "Myungjo"),
+        ("돋움", "Dotum"),
+        ("굴림", "Gulim"),
+    ];
+    if let Ok(text) = std::str::from_utf8(raw) {
+        return match WRITTEN.iter().find(|(local, _)| text.contains(local)) {
+            Some((local, latin)) => text.replacen(local, latin, 1),
+            None => text.to_owned(),
+        };
+    }
+    let text = String::from_utf8_lossy(raw).into_owned();
+    match LOCAL
+        .iter()
+        .find(|(local, _)| raw.windows(local.len()).any(|w| w == *local))
+    {
+        // The rest of the name (a subset prefix, ",Bold") is kept around it.
+        Some((_, latin)) => {
+            let kept: String = text.chars().filter(|c| c.is_ascii()).collect();
+            match kept.split_once('+') {
+                Some((prefix, rest)) => format!("{prefix}+{latin}{rest}"),
+                None => format!("{latin}{kept}"),
+            }
+        }
+        None => text,
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::font_name;
+
+    #[test]
+    fn a_chinese_name_in_its_own_encoding_says_what_face_it_is() {
+        assert_eq!(font_name(b"ABCDEE+\xCB\xCE\xCC\xE5"), "ABCDEE+SimSun");
+        assert_eq!(font_name(b"\xBA\xDA\xCC\xE5,Bold"), "SimHei,Bold");
+        assert_eq!(font_name("宋体".as_bytes()), "SimSun");
+        assert_eq!(font_name(b"Times New Roman"), "Times New Roman");
     }
 }

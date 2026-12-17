@@ -354,6 +354,11 @@ fn class_of(font: &Font) -> Option<Family> {
         "avenir",
         "optima",
         "trebuchet",
+        "simhei",
+        "yahei",
+        "heiti",
+        "dotum",
+        "gulim",
     ];
     let name = font.name.to_ascii_lowercase();
     if font.fixed_pitch {

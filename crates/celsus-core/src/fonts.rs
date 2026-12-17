@@ -236,7 +236,26 @@ impl FontSet {
         }
         chain.extend(self.best_for(style));
         chain.extend(for_script);
-        chain.extend(0..self.faces.len());
+        // A letter the chosen face lacks (a document's own font cut down to the letters it used, a TeX font with
+        // no Cyrillic) is drawn in the face most like it: with serifs if it has them, bold if it is bold.
+        let want = if style.monospace {
+            Family::Mono
+        } else if style.serif {
+            Family::Serif
+        } else {
+            Family::Sans
+        };
+        let mut rest: Vec<usize> = (0..self.faces.len()).collect();
+        rest.sort_by_key(|&i| {
+            let f = &self.faces[i];
+            std::cmp::Reverse(
+                u8::from(!f.symbols) * 8
+                    + u8::from(f.family == want) * 4
+                    + u8::from(f.bold == style.bold) * 2
+                    + u8::from(f.italic == style.italic),
+            )
+        });
+        chain.extend(rest);
         let mut seen = std::collections::HashSet::new();
         chain.retain(|i| seen.insert(*i));
         chain
