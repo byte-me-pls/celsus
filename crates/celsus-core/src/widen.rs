@@ -77,9 +77,15 @@ const MARGIN: f32 = 24.0;
 
 /// The new column widths of the tables on a page, for the blocks in `wants`.
 pub fn plan(layout: &PageLayout, wants: &[Want], ink: &Ink) -> Vec<Plan> {
-    tables(layout)
+    let plans: Vec<Plan> = tables(layout)
         .into_iter()
         .filter_map(|table| plan_one(layout, &table, wants, ink))
+        .collect();
+    // Two tables that reach into one another would each draw the other's part again: neither is moved.
+    let meets = |a: &Rect, b: &Rect| a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    (0..plans.len())
+        .filter(|&i| !(0..plans.len()).any(|j| j != i && meets(&plans[i].rect, &plans[j].rect)))
+        .map(|i| plans[i].clone())
         .collect()
 }
 
@@ -225,8 +231,15 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
         if !crosses(&b.rect, y0, y1) || b.rect.x0 < x0 || b.rect.x1 > x1 {
             continue;
         }
-        let right = strips.iter().position(|s| s.0 >= b.rect.x1 - 1.5);
-        let left = strips.iter().rposition(|s| s.1 <= b.rect.x0 + 1.5);
+        // Only the strip that touches the text: one past a rule or a letter is not its to take.
+        let right = strips
+            .iter()
+            .position(|s| s.0 >= b.rect.x1 - 1.5)
+            .filter(|&k| strips[k].0 <= b.rect.x1 + 1.05);
+        let left = strips
+            .iter()
+            .rposition(|s| s.1 <= b.rect.x0 + 1.5)
+            .filter(|&k| strips[k].1 >= b.rect.x0 - 1.05);
         let align = b.align;
         match align {
             Align::Right => {
