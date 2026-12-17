@@ -146,6 +146,7 @@ pub fn add_read_lines(content: &mut PageContent, lines: &[ScanLine]) {
             angle: 0.0,
             ctm: IDENTITY,
             clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+            object: usize::MAX,
         });
         // What lies on it is the text of a scan.
         content.bitonal.push(line.bounds);
@@ -194,6 +195,9 @@ pub struct TextRun {
     pub ctm: Matrix,
     /// Bounding box of the clipping path in effect: anything drawn at this depth shows only inside it.
     pub clip: Bounds,
+    /// The text object (`BT` … `ET`) the run was drawn in, counted over the page: a program that sets one line
+    /// at a time draws each line in a text object of its own.
+    pub object: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -274,6 +278,8 @@ struct Interpreter<'d> {
     /// Marked content open now: for a span that says what its glyphs read (`/ActualText`), that text and
     /// the first run drawn inside it.
     marked: Vec<Option<(String, usize)>>,
+    /// Text objects begun so far.
+    objects: usize,
 }
 
 /// The most operators one page may run, forms included. Dense vector drawings stay well below this.
@@ -302,6 +308,7 @@ pub fn interpret_data(doc: &Document, page: &Page, data: Vec<u8>) -> PageContent
         depth: 0,
         budget: MAX_OPERATORS,
         marked: Vec::new(),
+        objects: 0,
     };
     let ops = content::parse(&data);
     let b = page.crop_box;
@@ -509,6 +516,7 @@ impl Interpreter<'_> {
                 b"BT" => {
                     tm = IDENTITY;
                     tlm = IDENTITY;
+                    self.objects += 1;
                 }
                 b"Tf" => {
                     gs.font = o
@@ -916,6 +924,7 @@ impl Interpreter<'_> {
             render_mode: gs.render_mode,
             angle,
             ctm: gs.ctm,
+            object: self.objects,
         });
     }
 }

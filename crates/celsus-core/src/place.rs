@@ -1459,7 +1459,7 @@ fn attempt(
     let mut lifts = 0usize;
     let mut evened = false;
     let (shapes, top) = loop {
-        let shapes: Vec<Option<Shape>> = (0..n + m)
+        let mut shapes: Vec<Option<Shape>> = (0..n + m)
             .map(|i| {
                 nodes[i]
                     .as_ref()
@@ -1494,6 +1494,7 @@ fn attempt(
                     continue;
                 }
             }
+            even_columns(nodes, items, &mut shapes);
             break (shapes, top);
         };
         // The blocks that brought it there: itself and whatever pushed it, up the chain.
@@ -1666,6 +1667,72 @@ fn even_out(nodes: &[Option<Node>], items: &[Item], level: &mut [usize]) -> bool
         }
     }
     changed
+}
+
+/// One line each, of one size and standing one under the other on one edge: the cells of a column of a table,
+/// a column of labels. Each found its own size, the longer translations a smaller one; they are all set in the
+/// smallest, so the column keeps one size. As with paragraphs, a few that had to become much smaller do not drag
+/// the others down. Smaller text on the same baseline takes no more room, so nothing else has to change.
+fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Shape>]) {
+    let cells: Vec<usize> = (0..items.len())
+        .filter(|&i| {
+            let Some(nd) = &nodes[i] else { return false };
+            let single = shapes[i]
+                .as_ref()
+                .is_some_and(|s| s.own && s.lines.len() == 1);
+            nd.kind == Kind::Single && !items[i].companion && single
+        })
+        .collect();
+    // One column: of one size and style, and on one edge (left, right or middle) with another of the column.
+    let mut root: Vec<usize> = (0..cells.len()).collect();
+    fn find(root: &mut [usize], k: usize) -> usize {
+        let mut k = k;
+        while root[k] != k {
+            root[k] = root[root[k]];
+            k = root[k];
+        }
+        k
+    }
+    for a in 0..cells.len() {
+        for b in a + 1..cells.len() {
+            let (i, j) = (cells[a], cells[b]);
+            let (p, q) = (nodes[i].as_ref().unwrap(), nodes[j].as_ref().unwrap());
+            let (s, t) = (&items[i].block.style, &items[j].block.style);
+            let alike =
+                (p.size0 - q.size0).abs() < 0.25 && s.bold == t.bold && s.italic == t.italic;
+            let edge = (p.r.x0 - q.r.x0).abs() < 1.5
+                || (p.r.x1 - q.r.x1).abs() < 1.5
+                || ((p.r.x0 + p.r.x1) - (q.r.x0 + q.r.x1)).abs() < 3.0;
+            if alike && edge {
+                let (ra, rb) = (find(&mut root, a), find(&mut root, b));
+                root[ra] = rb;
+            }
+        }
+    }
+    let mut classes: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for (a, &cell) in cells.iter().enumerate() {
+        let r = find(&mut root, a);
+        classes.entry(r).or_default().push(cell);
+    }
+    for members in classes.values().filter(|m| m.len() >= 3) {
+        let scale = |i: usize| shapes[i].as_ref().unwrap().size / nodes[i].as_ref().unwrap().size0;
+        let deep = members.iter().filter(|&&i| scale(i) < 0.85).count();
+        let target = members
+            .iter()
+            .map(|&i| scale(i))
+            .filter(|&s| s >= 0.85 || deep * 4 >= members.len())
+            .fold(f32::INFINITY, f32::min);
+        if !target.is_finite() {
+            continue;
+        }
+        for &i in members {
+            let size0 = nodes[i].as_ref().unwrap().size0;
+            let shape = shapes[i].as_mut().unwrap();
+            if shape.size > size0 * target + 0.01 {
+                shape.size = size0 * target;
+            }
+        }
+    }
 }
 
 /// The part of a line of text that must stay clear: from above the x-height to just under the baseline.

@@ -518,6 +518,33 @@ pub fn extract_page_in(
         })
     };
 
+    // Nastaliq steps down each word from its first letter to its last, so its letters do not share a baseline
+    // at all. A program that sets a line at a time draws it in one text object: the letters of one size in it
+    // are given the line's baseline, the middle of theirs, unless they spread over more than a line.
+    {
+        let mut lines: HashMap<(usize, u32), Vec<usize>> = HashMap::new();
+        for (i, g) in glyphs.iter().enumerate() {
+            let run = &content.runs[g.at.run];
+            if run.object != usize::MAX && run.font.name.contains("Nastaliq") {
+                lines
+                    .entry((run.object, (g.size * 4.0).round() as u32))
+                    .or_default()
+                    .push(i);
+            }
+        }
+        for members in lines.values() {
+            let mut at: Vec<f32> = members.iter().map(|&i| glyphs[i].baseline).collect();
+            at.sort_by(f32::total_cmp);
+            let size = glyphs[members[0]].size;
+            if at[at.len() - 1] - at[0] <= size * 1.3 {
+                let middle = at[at.len() / 2];
+                for &i in members {
+                    glyphs[i].baseline = middle;
+                }
+            }
+        }
+    }
+
     // Rows: glyphs sharing a baseline.
     let mut order: Vec<usize> = (0..glyphs.len()).collect();
     order.sort_by(|&a, &b| glyphs[a].baseline.total_cmp(&glyphs[b].baseline));
