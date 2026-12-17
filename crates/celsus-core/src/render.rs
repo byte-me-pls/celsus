@@ -693,6 +693,18 @@ impl<'d> BookWriter<'d> {
                         fits &= t.tighten(&was);
                     }
                 }
+                // Text in a table keeps within the room it was given: past that lies a rule or the next column.
+                for ((e, block), placed) in entries.iter().zip(&blocks).zip(&widened.placed) {
+                    let Some(p) = placed else { continue };
+                    if e.companion || !tables.iter().any(|t| place::within(&t.rect, &block.rect)) {
+                        continue;
+                    }
+                    let r = &block.rect;
+                    fits &= p
+                        .lines
+                        .iter()
+                        .all(|l| l.x >= r.x0 - 0.5 && l.x + l.width <= r.x1 + 0.5);
+                }
                 if fits && cost(&widened) + 0.5 < cost(&solved) {
                     widened_layout = moved;
                     widened_obstacles = moved_obstacles;

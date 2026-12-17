@@ -169,7 +169,8 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
     for _ in 0..6 {
         let before = (y0, y1);
         for b in &ink.boxes {
-            if crosses(b, y0, y1) && (inside(b.x0) || inside(b.x1)) {
+            // A rule that starts just past the band goes on from it: the cells below share its columns.
+            if crosses(b, y0 - 3.0, y1 + 3.0) && (inside(b.x0) || inside(b.x1)) {
                 y0 = y0.min(b.y0 - 0.5);
                 y1 = y1.max(b.y1 + 0.5);
             }
