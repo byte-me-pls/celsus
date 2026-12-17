@@ -52,6 +52,10 @@ pub struct TranslationRequest {
     /// When asking again: what was wrong with the previous answer, in plain words.
     #[serde(default)]
     pub feedback: Vec<String>,
+    /// The most characters the translation of a block may have: what fits where it stands on the page, for
+    /// text that cannot take more room (a table cell, a label, a button). Blocks not listed have no limit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub limits: BTreeMap<BlockId, usize>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,14 +139,20 @@ pub fn prompt(request: &TranslationRequest) -> (String, String) {
          sentences that are not in the source, and never add the original term or a gloss in parentheses: write \
          each term once, kept or translated. A block whose text contains line \
          breaks is a list of separate lines (a table of contents, a list, verse, a title): translate it line by \
-         line and keep exactly the same line breaks, one output line for each input line. Return ONLY JSON of the form \
+         line and keep exactly the same line breaks, one output line for each input line. A block that comes with \
+         max_chars stands where there is no more room on the page, such as a table cell or a label: keep its \
+         translation within that many characters, with the shortest natural wording and, where needed, the \
+         abbreviations usual in {to}, but never leave a word out or untranslated to get there. Return ONLY JSON of the form \
          {{\"translations\":[{{\"id\":\"<block id>\",\"text\":\"<translation>\"}}]}} with exactly one item per \
          input block, in the same order, with the same ids. No markdown, no commentary."
     );
     let user = serde_json::json!({
         "book": { "title": request.book.title, "subject": request.book.subject, "glossary": request.book.glossary },
         "context": { "before": request.previous_text, "after": request.next_text },
-        "blocks": request.blocks.iter().map(|(id, text)| serde_json::json!({"id": id.0, "text": text})).collect::<Vec<_>>(),
+        "blocks": request.blocks.iter().map(|(id, text)| match request.limits.get(id) {
+            Some(max) => serde_json::json!({"id": id.0, "text": text, "max_chars": max}),
+            None => serde_json::json!({"id": id.0, "text": text}),
+        }).collect::<Vec<_>>(),
     });
     let mut user = user;
     if !request.feedback.is_empty() {
@@ -424,6 +434,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_block_with_a_limit_carries_it_to_the_model() {
+        let (system, user) = prompt(&TranslationRequest {
+            source_language: None,
+            target_language: "tr".parse().unwrap(),
+            book: BookContext::default(),
+            previous_text: String::new(),
+            next_text: String::new(),
+            blocks: vec![
+                (BlockId("b1".into()), "Total amount due".into()),
+                (BlockId("b2".into()), "A paragraph that flows".into()),
+            ],
+            feedback: Vec::new(),
+            limits: [(BlockId("b1".into()), 21)].into_iter().collect(),
+        });
+        assert!(system.contains("max_chars"));
+        let user: serde_json::Value = serde_json::from_str(&user).unwrap();
+        assert_eq!(user["blocks"][0]["max_chars"], 21);
+        assert!(user["blocks"][1].get("max_chars").is_none());
+    }
+
+    #[test]
     fn code_with_parentheses_or_dots_is_not_a_gloss_or_an_ellipsis() {
         // `(( ))` is code: its parentheses must not be taken for a gloss and cut out of the translation.
         let source =
@@ -466,6 +497,7 @@ mod tests {
             next_text: String::new(),
             blocks: Vec::new(),
             feedback: Vec::new(),
+            limits: Default::default(),
         });
         assert!(system.contains("Abstract Factory") && system.contains("grammar of Turkish"));
     }

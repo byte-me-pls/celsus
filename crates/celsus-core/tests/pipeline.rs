@@ -425,3 +425,75 @@ fn the_file_is_handed_out_while_a_long_translation_goes_on() {
     let end = text(&last);
     assert!(end.iter().all(|t| t.starts_with("Sayfa:")), "{end:?}");
 }
+
+/// Answers each block at first with far more than it said, and again, told it is too long, with a few words.
+struct Wordy {
+    asked: std::cell::RefCell<Vec<TranslationRequest>>,
+}
+
+impl Translator for Wordy {
+    fn name(&self) -> String {
+        "wordy".into()
+    }
+    fn translate(
+        &self,
+        request: &TranslationRequest,
+    ) -> Result<(Vec<String>, Usage), TranslateError> {
+        self.asked.borrow_mut().push(request.clone());
+        let texts = request
+            .blocks
+            .iter()
+            .map(|_| {
+                if request.feedback.is_empty() {
+                    "Kitabın ilk sayfası, ama çok çok daha uzun söylenmiş hâliyle".to_owned()
+                } else {
+                    "Kitabın ilk sayfası".to_owned()
+                }
+            })
+            .collect();
+        Ok((texts, Usage::default()))
+    }
+}
+
+#[test]
+fn a_line_with_no_more_room_is_asked_for_a_shorter_translation() {
+    let to: Language = "tr".parse().unwrap();
+    let Some(fonts) = fonts(&to) else { return };
+    let doc = celsus_pdf::Document::load(book(&PAGES[..1])).unwrap();
+    let mut options = Options::new(to.clone());
+    options.retry_secs = 0;
+    let mut cache: BTreeMap<String, String> = BTreeMap::new();
+    let provider = Wordy {
+        asked: Default::default(),
+    };
+    let cancel = AtomicBool::new(false);
+    translate_document(
+        &doc,
+        &fonts,
+        &provider,
+        &options,
+        &mut cache,
+        &mut |_| {},
+        &cancel,
+    )
+    .unwrap();
+    let asked = provider.asked.borrow();
+    // The line on its own is given its room: as long as it was, and a little more.
+    let max = asked[0]
+        .limits
+        .values()
+        .next()
+        .copied()
+        .expect("a limit is sent");
+    assert!(
+        (PAGES[0].len()..PAGES[0].len() + 10).contains(&max),
+        "{max}"
+    );
+    // The first answer was well past it, and the model was asked again with what was wrong.
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].feedback.iter().any(|f| f.contains("characters")));
+    assert_eq!(
+        cache.get(&cache_key(&to, PAGES[0])).map(String::as_str),
+        Some("Kitabın ilk sayfası")
+    );
+}

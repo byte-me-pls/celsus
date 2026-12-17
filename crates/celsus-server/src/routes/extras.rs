@@ -481,6 +481,7 @@ pub async fn test_model(
                 "A library is a garden of books.".into(),
             )],
             feedback: Vec::new(),
+            limits: Default::default(),
         };
         client
             .translate(&request)

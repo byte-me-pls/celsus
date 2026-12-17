@@ -49,6 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             next_text: String::new(),
             blocks: vec![(BlockId("b0001".into()), SAMPLE.into())],
             feedback: Vec::new(),
+            limits: Default::default(),
         };
         let t = Instant::now();
         match provider.translate(&request) {

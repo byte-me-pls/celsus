@@ -996,6 +996,7 @@ fn translate_test(client: OpenAiCompatible) -> TestResult {
             "A library is a garden of books.".into(),
         )],
         feedback: Vec::new(),
+        limits: Default::default(),
     };
     let start = std::time::Instant::now();
     match client.translate(&request) {

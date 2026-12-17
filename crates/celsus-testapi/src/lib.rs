@@ -495,6 +495,7 @@ mod tests {
                 .map(|(i, t)| (BlockId(format!("p1-b{i}")), (*t).to_owned()))
                 .collect(),
             feedback: Vec::new(),
+            limits: Default::default(),
         }
     }
 

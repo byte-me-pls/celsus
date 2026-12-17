@@ -144,6 +144,8 @@ struct Session<'a> {
     answered: bool,
     /// Answers in a row that could not be read or did not line up with the blocks asked for.
     unusable: usize,
+    /// The room of the page's blocks that cannot take more: see [`room`].
+    limits: BTreeMap<BlockId, usize>,
 }
 
 /// After this many unusable answers in a row the run stops: the model is not up to the job.
@@ -169,6 +171,7 @@ impl Session<'_> {
         after: &str,
         feedback: Vec<String>,
     ) -> Result<Vec<String>, TranslateError> {
+        let blocks_asked: Vec<BlockId> = blocks.iter().map(|(id, _)| id.clone()).collect();
         let request = TranslationRequest {
             source_language: self.options.from.clone(),
             target_language: self.options.to.clone(),
@@ -181,6 +184,12 @@ impl Session<'_> {
                 .map(|(id, text)| (id, crate::layout::short_leaders(&text)))
                 .collect(),
             feedback,
+            limits: self
+                .limits
+                .iter()
+                .filter(|(id, _)| blocks_asked.contains(id))
+                .map(|(id, max)| (id.clone(), *max))
+                .collect(),
         };
         for attempt in 0..6u64 {
             if self.cancel.load(Ordering::Relaxed) {
@@ -220,6 +229,18 @@ impl Session<'_> {
         Err(TranslateError::Fatal(
             "the provider kept refusing requests: the rate limit is too low or the quota is used up".into(),
         ))
+    }
+
+    /// What to tell the model when its translation of a block is well past the room the block has.
+    fn too_long(&self, id: &BlockId, text: &str) -> Option<String> {
+        let max = *self.limits.get(id)?;
+        let used = crate::inline::without_tags(text).chars().count();
+        (used * 4 > max * 5).then(|| {
+            format!(
+                "The translation has {used} characters, but there is room for only {max} where it stands: \
+                 say the same in fewer characters."
+            )
+        })
     }
 
     /// Take note of an answer that could not be used. Too many in a row end the run.
@@ -279,7 +300,9 @@ impl Session<'_> {
                     self.unusable = 0;
                     for ((id, source), text) in batch.into_iter().zip(texts) {
                         let text = strip_source_glosses(&source, &text);
-                        if check(&crate::layout::short_leaders(&source), &text).is_empty() {
+                        if check(&crate::layout::short_leaders(&source), &text).is_empty()
+                            && self.too_long(&id, &text).is_none()
+                        {
                             let key = self.key(&source);
                             self.cache.put(&key, &text);
                             out.insert(id, text);
@@ -308,6 +331,7 @@ impl Session<'_> {
                         check(&crate::layout::short_leaders(&source), f)
                             .iter()
                             .map(describe)
+                            .chain(self.too_long(&id, f))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -333,15 +357,17 @@ impl Session<'_> {
                     .map(|t| strip_source_glosses(&source, &t));
                 // The translation is held against the text as the model was given it.
                 let asked = crate::layout::short_leaders(&source);
+                // A sound answer that is too long is still sound: of two, the shorter is kept.
+                let faults = |t: &str| {
+                    (
+                        check(&asked, t).len(),
+                        self.too_long(&id, t).is_some(),
+                        t.chars().count(),
+                    )
+                };
                 let chosen = match (first, second) {
-                    (_, Some(t)) if check(&asked, &t).is_empty() => Some(t),
-                    (Some(f), Some(t)) => {
-                        Some(if check(&asked, &f).len() <= check(&asked, &t).len() {
-                            f
-                        } else {
-                            t
-                        })
-                    }
+                    (_, Some(t)) if faults(&t).0 == 0 && !faults(&t).1 => Some(t),
+                    (Some(f), Some(t)) => Some(if faults(&f) <= faults(&t) { f } else { t }),
                     (f, t) => t.or(f),
                 };
                 if let Some(t) = chosen {
@@ -353,6 +379,23 @@ impl Session<'_> {
         }
         Ok(out)
     }
+}
+
+/// The most characters a translation of `block` should have, for text that cannot take more room than its
+/// original: a line on its own (a cell, a label, a button) or lines kept apart (a list, a column of a table).
+/// Running text flows into more lines, and has no limit. A translation as long as the original fits where it
+/// stood; a little more is let in, for what the face and the size can still give.
+pub fn room(block: &crate::layout::TextBlock) -> Option<usize> {
+    if block.protected || (block.lines.len() >= 2 && !block.keeps_lines()) {
+        return None;
+    }
+    let chars = block.plain().chars().filter(|c| !c.is_whitespace()).count();
+    let all = block.plain().chars().count();
+    // Too short to be held to a count: a word or two changes length as it must.
+    if chars < 8 || all > 160 {
+        return None;
+    }
+    Some(all + all.div_ceil(6) + 2)
 }
 
 /// The cache key of a block: the same text in the same target language is translated once, whoever translates
@@ -506,6 +549,7 @@ pub fn translate_document(
         progress,
         cancel,
         offline: false,
+        limits: BTreeMap::new(),
     };
     let mut written = std::time::Instant::now();
     for n in wanted {
@@ -531,6 +575,12 @@ pub fn translate_document(
             .iter()
             .filter(|b| !b.protected)
             .map(|b| (b.id.clone(), b.source()))
+            .collect();
+        session.limits = extracted
+            .layout
+            .blocks
+            .iter()
+            .filter_map(|b| Some((b.id.clone(), room(b)?)))
             .collect();
         if options.settled.contains(&n) {
             let was = std::mem::replace(&mut session.offline, true);
