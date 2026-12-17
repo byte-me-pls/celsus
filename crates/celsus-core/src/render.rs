@@ -693,17 +693,30 @@ impl<'d> BookWriter<'d> {
                         fits &= t.tighten(&was);
                     }
                 }
-                // Text in a table keeps within the room it was given: past that lies a rule or the next column.
-                for ((e, block), placed) in entries.iter().zip(&blocks).zip(&widened.placed) {
+                // Text in a table keeps clear of its rules where they now stand: past one lies the next column.
+                for (((e, block), placed), down) in entries
+                    .iter()
+                    .zip(&blocks)
+                    .zip(&widened.placed)
+                    .zip(&widened.carried)
+                {
                     let Some(p) = placed else { continue };
-                    if e.companion || !tables.iter().any(|t| place::within(&t.rect, &block.rect)) {
+                    if e.companion {
                         continue;
                     }
-                    let r = &block.rect;
-                    fits &= p
-                        .lines
+                    for t in tables
                         .iter()
-                        .all(|l| l.x >= r.x0 - 0.5 && l.x + l.width <= r.x1 + 0.5);
+                        .filter(|t| place::within(&t.rect, &block.rect))
+                    {
+                        for l in &p.lines {
+                            // Where the line stands on the page as it was, before its body went down.
+                            let (y0, y1) = (l.baseline - down - p.size * 0.7, l.baseline - down);
+                            fits &= !t.rules.iter().any(|r| {
+                                let x = t.x((r.x0 + r.x1) / 2.0);
+                                r.y0 < y1 && r.y1 > y0 && x > l.x + 0.3 && x < l.x + l.width - 0.3
+                            });
+                        }
+                    }
                 }
                 if fits && cost(&widened) + 0.5 < cost(&solved) {
                     widened_layout = moved;

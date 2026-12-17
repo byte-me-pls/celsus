@@ -168,7 +168,11 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
     let (mut y0, mut y1) = (table.y0 - 2.0, table.y1 + 2.0);
     for _ in 0..6 {
         let before = (y0, y1);
-        for b in &ink.boxes {
+        let lines = ink
+            .solid
+            .iter()
+            .filter(|s| s.width() <= 1.5 && s.height() >= 6.0);
+        for b in ink.boxes.iter().chain(lines) {
             // A rule that starts just past the band goes on from it: the cells below share its columns.
             if crosses(b, y0 - 3.0, y1 + 3.0) && (inside(b.x0) || inside(b.x1)) {
                 y0 = y0.min(b.y0 - 0.5);
@@ -379,6 +383,13 @@ fn plan_one(layout: &PageLayout, table: &Rect, wants: &[Want], ink: &Ink) -> Opt
                 ..*b
             })
         })
+        .chain(
+            // A rule drawn as a line, not a box.
+            ink.solid
+                .iter()
+                .filter(|s| crosses(s, y0, y1) && s.width() <= 1.5 && s.height() >= 6.0)
+                .copied(),
+        )
         .filter(|r| inside(r.x0) && inside(r.x1))
         .collect();
     Some(Plan {
