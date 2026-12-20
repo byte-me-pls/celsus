@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pages.len(),
         t.elapsed()
     );
-    busy.sort_by(|a, b| b.0.cmp(&a.0));
+    busy.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (_, page, own, pictures) in busy.into_iter().take(top) {
         println!("page {page}: {own} blocks to translate, {pictures} pictures");
     }

@@ -859,6 +859,14 @@ fn build(
         {
             if encloses(o, &r) {
                 ceiling = ceiling.max(o.y0 + 2.0);
+            } else if over(o)
+                && kind == Kind::Single
+                && o.height() <= 1.5
+                && r.y0 - o.y1 < size0 * 1.5
+            {
+                // A label under the rule of its cell: the room over it is the cell's, and a label that has to
+                // go onto two lines takes it, as it takes the room under it, rather than stay untranslated.
+                ceiling = ceiling.max(o.y1 + 1.0);
             } else if over(o) {
                 ceiling = ceiling.max(under(o.y1));
             }
@@ -956,6 +964,10 @@ fn build(
             let leading = (b.lines.last().unwrap().baseline - b.lines[0].baseline)
                 / (b.lines.len() - 1) as f32;
             Some(leading / size0).filter(|r| (0.9..=2.5).contains(r))
+        } else if kind == Kind::Single {
+            // A label that has to go onto a second line is set close, as labels of two lines are: in its cell
+            // the room is the cell's, not that of a paragraph.
+            Some(usual_ratio(size0).min(1.15))
         } else {
             None
         }
@@ -1406,7 +1418,9 @@ fn push_down(
                 .unwrap();
             let shift = top[lead] - nodes[lead].as_ref().unwrap().r.y0;
             let mine = nodes[i].as_ref().unwrap().r.y0 + shift;
-            if lead != i && mine > top[i] + 0.01 {
+            // A row goes down as one. A cell of it that went up into its own room (a label on two lines
+            // now) stays there while the row stands where it stood.
+            if lead != i && shift > 0.01 && mine > top[i] + 0.01 {
                 top[i] = mine;
                 pusher[i] = Some(lead);
                 changed = true;
@@ -1519,7 +1533,11 @@ fn attempt(
                 top[v] - node(v).r.y0
             }
         };
-        let rises = |i: usize| i >= n || (!node(i).anchored && frame.rides[i].is_none());
+        // Text inside a body rises only inside it: a label of a shaded cell, whose ceiling is the cell's top.
+        let rises = |i: usize| {
+            i >= n
+                || (!node(i).anchored && (frame.rides[i].is_none() || node(i).kind == Kind::Single))
+        };
         if lifts < ids.len() * 4 && chain.iter().any(|&i| rises(i)) {
             let mut higher = lift.clone();
             for &i in chain.iter().filter(|&&i| rises(i)) {
@@ -2047,9 +2065,57 @@ mod tests {
     }
 
     #[test]
+    fn a_label_on_two_lines_takes_the_room_over_it_in_its_cell() {
+        // A cell from 94 to 111.5 between two rules, its label one line from 100 to 111, as wide as the cell.
+        // A title over the table, so the cell is not the top of the page's text.
+        let layout = page(vec![
+            block("cell", 50.0, 150.0, 100.0, 1, false),
+            block("title", 50.0, 150.0, 60.0, 1, false),
+        ]);
+        let rule = |y: f32| Rect {
+            x0: 40.0,
+            y0: y,
+            x1: 160.0,
+            y1: y + 0.5,
+        };
+        let wall = |x: f32| Rect {
+            x0: x,
+            y0: 93.5,
+            x1: x + 0.5,
+            y1: 112.0,
+        };
+        let obstacles = [rule(93.5), rule(112.0), wall(47.0), wall(152.5)];
+        // Half as long again as the cell is wide: two lines, a little smaller, which need more than the
+        // room under the label.
+        let text = ["word"; 10].join(" ");
+        let items = [Item {
+            block: &layout.blocks[0],
+            text: &text,
+            measure: &Mono,
+            companion: false,
+            initial: None,
+            confined: false,
+            boxed: false,
+        }];
+        let out = solve(&layout, &obstacles, &items, false);
+        let p = out[0].as_ref().expect("translated, not kept");
+        assert_eq!(p.lines.len(), 2);
+        let first_top = p.lines[0].baseline - p.size * 0.8;
+        let last_bottom = p.lines[1].baseline + p.size * 0.2;
+        assert!(
+            first_top >= 94.0 && last_bottom <= 111.5 && first_top < 100.0,
+            "{first_top} to {last_bottom}"
+        );
+    }
+
+    #[test]
     fn a_cell_stops_at_the_rule_its_box_reaches_past() {
         // The box of the line runs 3pt past the rule of its cell, as the box of a font can.
-        let layout = page(vec![block("cell", 50.0, 150.0, 100.0, 1, false)]);
+        // A title over the table, so the cell is not the top of the page's text.
+        let layout = page(vec![
+            block("cell", 50.0, 150.0, 100.0, 1, false),
+            block("title", 50.0, 150.0, 60.0, 1, false),
+        ]);
         let rule = Rect {
             x0: 147.0,
             y0: 80.0,
