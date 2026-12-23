@@ -144,6 +144,7 @@ pub fn add_read_lines(content: &mut PageContent, lines: &[ScanLine]) {
             color: [0, 0, 0],
             render_mode: 3,
             angle: 0.0,
+            slanted: false,
             ctm: IDENTITY,
             clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
             object: usize::MAX,
@@ -191,6 +192,8 @@ pub struct TextRun {
     pub render_mode: u8,
     /// Baseline direction in radians, 0 for normal horizontal text.
     pub angle: f32,
+    /// Upright letters leaned over by the text matrix: an italic made without an italic font.
+    pub slanted: bool,
     /// The transformation matrix in effect, to draw new text at the same depth in the content.
     pub ctm: Matrix,
     /// Bounding box of the clipping path in effect: anything drawn at this depth shows only inside it.
@@ -904,6 +907,9 @@ impl Interpreter<'_> {
         let m = multiply(tm, &gs.ctm);
         let size = (gs.font_size * (m[2] * m[2] + m[3] * m[3]).sqrt()).abs() as f32;
         let angle = (m[1].atan2(m[0])) as f32;
+        // How far the up direction leans off the perpendicular of the baseline: an oblique is 10 to 20 degrees.
+        let lean = (m[0] * m[2] + m[1] * m[3]) / (m[0] * m[3] - m[1] * m[2]).abs().max(1e-9);
+        let slanted = (0.12..=0.5).contains(&lean);
         let color = if matches!(gs.render_mode, 1 | 5) {
             gs.stroke
         } else {
@@ -923,6 +929,7 @@ impl Interpreter<'_> {
             color,
             render_mode: gs.render_mode,
             angle,
+            slanted,
             ctm: gs.ctm,
             object: self.objects,
         });

@@ -220,8 +220,11 @@ impl Font {
             ]
             .iter()
             .any(|k| lower.contains(k) && !lower.contains("sans"));
-        self.italic = flags & 64 != 0
-            || num("ItalicAngle").is_some_and(|a| a.abs() > 0.5)
+        // The slanted cuts of these faces have names of their own: one that carries the upright name is upright,
+        // whatever angle the program that made the file wrote down for it.
+        let upright = is_upright_standard(&lower);
+        self.italic = (!upright
+            && (flags & 64 != 0 || num("ItalicAngle").is_some_and(|a| a.abs() > 0.5)))
             || ["italic", "oblique", "-it", ",it"]
                 .iter()
                 .any(|k| lower.contains(k));
@@ -982,9 +985,36 @@ fn font_name(raw: &[u8]) -> String {
     }
 }
 
+/// The upright cuts of the standard faces, by their exact names (a subset's tag aside).
+fn is_upright_standard(lower: &str) -> bool {
+    let name = lower.split_once('+').map_or(lower, |(_, name)| name);
+    matches!(
+        name,
+        "helvetica"
+            | "helvetica-bold"
+            | "arial"
+            | "arial-bold"
+            | "arialmt"
+            | "arial-boldmt"
+            | "times-roman"
+            | "times-bold"
+            | "courier"
+            | "courier-bold"
+    )
+}
+
 #[cfg(test)]
 mod name_tests {
-    use super::font_name;
+    use super::{font_name, is_upright_standard};
+
+    #[test]
+    fn only_the_upright_cuts_of_the_standard_faces_are_upright_by_name() {
+        assert!(is_upright_standard("sldruj+helvetica"));
+        assert!(is_upright_standard("arial-boldmt"));
+        assert!(!is_upright_standard("helvetica-oblique"));
+        assert!(!is_upright_standard("arial,italic"));
+        assert!(!is_upright_standard("minion"));
+    }
 
     #[test]
     fn a_chinese_name_in_its_own_encoding_says_what_face_it_is() {

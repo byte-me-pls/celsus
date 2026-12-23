@@ -650,6 +650,25 @@ fn build(
             && (a.rect.x1 <= b.rect.x0 + 1.0 || b.rect.x1 <= a.rect.x0 + 1.0)
     };
 
+    // Text that turns round (from a language read from the left to one read from the right, or back) lines up on
+    // the other side of its column.
+    let mut turned = turned_edges(layout, items, rtl);
+    // An item of a list stays beside its bullet, which is a drawing and does not change sides.
+    if !rtl {
+        for (edge, it) in turned.iter_mut().zip(items) {
+            let (r, size) = (&it.block.rect, it.block.style.font_size);
+            if obstacles.iter().any(|o| {
+                o.width() < size * 0.8
+                    && o.height() < size * 0.8
+                    && (-0.5..=size * 2.5).contains(&(o.x0 - r.x1))
+                    && o.y0 > r.y0
+                    && o.y1 < it.block.lines[0].baseline + size * 0.3
+            }) {
+                *edge = None;
+            }
+        }
+    }
+
     // Kind and alignment first: how far a block may grow sideways depends on which way its neighbours grow.
     let mut basics: Vec<Option<(Kind, Align)>> = vec![None; n];
     for (i, it) in items.iter().enumerate() {
@@ -698,6 +717,9 @@ fn build(
         }
         if rtl && matches!(align, Align::Left | Align::Justify) {
             align = Align::Right;
+        } else if !rtl && align == Align::Right && turned[i].is_some() {
+            // Arabic set from the right is set from the left in a language read that way.
+            align = Align::Left;
         }
         basics[i] = Some((kind, align));
     }
@@ -800,9 +822,10 @@ fn build(
                 lim_r = lim_r.min(column).max(r.x1);
             }
         }
+        let edge = turned[i].filter(|_| state.restrict[i] == 0 && !it.boxed && !it.companion);
         let (left, right) = match align {
-            Align::Left | Align::Justify => (r.x0, lim_r),
-            Align::Right => (lim_l, r.x1),
+            Align::Left | Align::Justify => (edge.map_or(r.x0, |x| x.clamp(lim_l, r.x0)), lim_r),
+            Align::Right => (lim_l, edge.map_or(r.x1, |x| x.clamp(r.x1, lim_r.max(r.x1)))),
             Align::Center => {
                 let grow = (r.x0 - lim_l).min(lim_r - r.x1).max(0.0);
                 (r.x0 - grow, r.x1 + grow)
@@ -979,7 +1002,7 @@ fn build(
             base_off: (b.lines[0].baseline - r.y0).clamp(0.0, size0 * 1.5),
             desc_off: (r.y1 - b.lines.last().unwrap().baseline).clamp(0.0, size0),
             // Lines set around something began where that left room, which says nothing about indents.
-            indent: if rtl || beside_picture || it.initial.is_some() {
+            indent: if rtl || turned[i].is_some() || beside_picture || it.initial.is_some() {
                 Indent::default()
             } else {
                 indent_of(b)
@@ -1175,6 +1198,76 @@ fn build(
         obstacle_of,
         block_of,
     }
+}
+
+/// For every item whose translation is read the other way round than its source: the edge its lines begin at.
+///
+/// Labels that began at one edge end wherever each of them does. Set from the other side they would each begin
+/// somewhere else: they begin together, at the far edge of the longest of them. In a table those are the
+/// labels of its column, which stops short of the next one; elsewhere, whatever stands in the same column.
+fn turned_edges(layout: &PageLayout, items: &[Item], rtl: bool) -> Vec<Option<f32>> {
+    let blocks = &layout.blocks;
+    // Everything as if the source were read from the left: the edge looked for is on the right.
+    let forward = |r: &Rect| if rtl { (r.x0, r.x1) } else { (-r.x1, -r.x0) };
+    let next: Vec<Option<f32>> = blocks
+        .iter()
+        .map(|a| {
+            let (_, end) = forward(&a.rect);
+            blocks
+                .iter()
+                .filter(|b| b.rect.y0 < a.rect.y1 && b.rect.y1 > a.rect.y0)
+                .filter(|b| {
+                    (b.lines[0].baseline - a.lines[0].baseline).abs() <= a.style.font_size * 0.5
+                })
+                .map(|b| forward(&b.rect).0)
+                .filter(|x| *x >= end - 0.5)
+                .min_by(f32::total_cmp)
+        })
+        .collect();
+    items
+        .iter()
+        .map(|it| {
+            let b = it.block;
+            if reads_rtl(b)? == rtl {
+                return None;
+            }
+            let (start, end) = forward(&b.rect);
+            let in_row = blocks
+                .iter()
+                .position(|o| o.id == b.id)
+                .is_some_and(|k| next[k].is_some());
+            let mut edge = end;
+            let mut stop = f32::MAX;
+            for (o, next) in blocks.iter().zip(&next) {
+                let (x0, x1) = forward(&o.rect);
+                if (x0 - start).abs() > 1.0
+                    || next.is_some() != in_row
+                    || (o.style.font_size - b.style.font_size).abs() > b.style.font_size * 0.6
+                {
+                    continue;
+                }
+                edge = edge.max(x1);
+                if let Some(next) = next {
+                    stop = stop.min(next - b.style.font_size * 0.5);
+                }
+            }
+            let edge = edge.min(stop).max(end);
+            Some(if rtl { edge } else { -edge })
+        })
+        .collect()
+}
+
+/// Whether the text of a block is read from right to left. `None` for a block without letters.
+fn reads_rtl(b: &TextBlock) -> Option<bool> {
+    let (mut rtl, mut ltr) = (0usize, 0usize);
+    for c in b.lines.iter().flat_map(|l| l.text.chars()) {
+        if crate::extract::is_rtl(c) {
+            rtl += 1;
+        } else if c.is_alphabetic() {
+            ltr += 1;
+        }
+    }
+    (rtl + ltr > 0).then_some(rtl > ltr)
 }
 
 fn one_line(text: &str) -> String {

@@ -295,11 +295,38 @@ pub fn extract_page_in(
                     gj = 0;
                 }
             }
+            // An Arabic letter with a mark on it is drawn mark first by browsers, and the text of the pair is
+            // given to the mark. The pair stands where its letter does: on the baseline of the line, not at
+            // the height of the mark.
+            let mut origin = g.origin.1;
+            if run.object != usize::MAX
+                && g.text.chars().any(is_rtl)
+                && g.text.chars().any(is_mark)
+                && !run.font.name.contains("Nastaliq")
+            {
+                let followers = run.glyphs[gi + 1..].iter().chain(
+                    content.runs[ri + 1..]
+                        .iter()
+                        .take_while(|r| r.object == run.object)
+                        .flat_map(|r| &r.glyphs),
+                );
+                for h in followers.take_while(|h| {
+                    h.text.is_empty() && (h.origin.1 - g.origin.1).abs() <= run.size * 0.8
+                }) {
+                    origin = h.origin.1;
+                    bounds = [
+                        bounds[0].min(h.bounds[0]),
+                        bounds[1].min(h.bounds[1]),
+                        bounds[2].max(h.bounds[2]),
+                        bounds[3].max(h.bounds[3]),
+                    ];
+                }
+            }
             glyphs.push(G {
                 space: g.text.chars().all(char::is_whitespace),
                 text: g.text.clone(),
                 rect: to_rect(bounds),
-                baseline: cy1 - g.origin.1,
+                baseline: cy1 - origin,
                 size: run.size,
                 at: GlyphRef { run: ri, glyph: gi },
             });
@@ -684,6 +711,35 @@ pub fn extract_page_in(
     }
     find_initials(&glyphs, &mut lines, &container_of);
 
+    // A page of Arabic, Urdu or Hebrew is the mirror of a page read from the left: its paragraphs are indented
+    // on the right and their last lines stop short on the left. How lines make up paragraphs is worked out on
+    // the mirrored page, and the blocks are turned back at the end.
+    let mirrored = {
+        let (mut rtl, mut ltr) = (0usize, 0usize);
+        for c in glyphs.iter().flat_map(|g| g.text.chars()) {
+            if is_rtl(c) {
+                rtl += 1;
+            } else if c.is_alphabetic() && !is_mark(c) {
+                ltr += 1;
+            }
+        }
+        rtl > ltr
+    };
+    let mirror = |r: Rect| Rect {
+        x0: width - r.x1,
+        x1: width - r.x0,
+        ..r
+    };
+    if mirrored {
+        for g in &mut glyphs {
+            g.rect = mirror(g.rect);
+        }
+        for l in &mut lines {
+            l.rect = mirror(l.rect);
+        }
+    }
+    let on_page = |r: Rect| if mirrored { mirror(r) } else { r };
+
     // Blocks: stack lines that continue each other.
     lines.sort_by(|a, b| {
         a.rect
@@ -785,7 +841,8 @@ pub fn extract_page_in(
             })
         })
         .collect();
-    let mut line_region: Vec<Option<usize>> = lines.iter().map(|l| region_of(&l.rect)).collect();
+    let mut line_region: Vec<Option<usize>> =
+        lines.iter().map(|l| region_of(&on_page(l.rect))).collect();
     // A region is one paragraph, set in one size. A line of another size whose letters lie on the letters of
     // its lines is a label that was printed over the text and only looks like part of it. (A mark set small
     // beside a word, or under a sum, touches no other letter.)
@@ -888,6 +945,38 @@ pub fn extract_page_in(
             )
         })
         .collect();
+    // The bullets of a list are often drawn, not written: a small spot before the line. Whatever stands behind
+    // such a spot, or behind a mark or a number that is a text of its own, begins an item.
+    let spots: Vec<Rect> = drawn()
+        .map(|(_, b)| on_page(to_rect(b)))
+        .filter(|r| {
+            let (w, h) = (r.width(), r.height());
+            (1.0..=9.0).contains(&w) && (1.0..=9.0).contains(&h) && (0.6..=1.6).contains(&(w / h))
+        })
+        .collect();
+    let begins_item: Vec<bool> = lines
+        .iter()
+        .map(|l| {
+            let before = |x1: f32| (-0.5..=l.size * 2.5).contains(&(l.rect.x0 - x1));
+            spots.iter().any(|s| {
+                let y = (s.y0 + s.y1) / 2.0;
+                s.height() < l.size * 0.8
+                    && before(s.x1)
+                    && y > l.baseline - l.size * 0.85
+                    && y < l.baseline + l.size * 0.1
+            }) || lines.iter().any(|m| {
+                (m.baseline - l.baseline).abs() < l.size * 0.3
+                    && before(m.rect.x1)
+                    && (is_mark(m)
+                        || item_number(&line_text(&glyphs, &m.glyphs))
+                            .is_some_and(|(_, alone)| alone))
+            })
+        })
+        .collect();
+    let item: Vec<Option<u32>> = lines
+        .iter()
+        .map(|l| item_number(&line_text(&glyphs, &l.glyphs)).map(|(n, _)| n))
+        .collect();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (li, line) in lines.iter().enumerate() {
         let target = groups.iter().rposition(|g| {
@@ -918,7 +1007,11 @@ pub fn extract_page_in(
                 (None, None) => {}
                 _ => return false,
             }
-            if is_mark(prev) || is_mark(line) {
+            if is_mark(prev) || is_mark(line) || begins_item[li] {
+                return false;
+            }
+            // "2. …" under a text that began with "1. …" is the next item.
+            if item[li].is_some_and(|n| n > 0 && item[g[0]] == Some(n - 1)) {
                 return false;
             }
             // A row of dots leads to a page number and ends its entry. An entry is not continued by a line
@@ -945,7 +1038,12 @@ pub fn extract_page_in(
                 })
             };
             let steep = nastaliq(prev) && nastaliq(line);
-            let (overlaps, apart) = if steep { (1.8, 2.6) } else { (0.4, 2.0) };
+            // The boxes of Arabic letters are taller than those of Latin ones too, if less so.
+            let (overlaps, apart) = match (steep, mirrored) {
+                (true, _) => (1.8, 2.6),
+                (false, true) => (1.0, 2.2),
+                (false, false) => (0.4, 2.0),
+            };
             if !(overlap
                 && similar
                 && gap > -size * overlaps
@@ -954,12 +1052,13 @@ pub fn extract_page_in(
             {
                 return false;
             }
+            let stands = on_page(line.rect);
             if prev.container != line.container
                 || h_wall_between(
                     prev.baseline,
                     line.rect.y0 + line.size * 0.2,
-                    line.rect.x0,
-                    line.rect.x1,
+                    stands.x0,
+                    stands.x1,
                 )
             {
                 return false;
@@ -1357,6 +1456,23 @@ pub fn extract_page_in(
     }
     for (b, rows) in blocks.iter_mut().zip(rows) {
         b.separate_lines |= rows && !b.protected;
+    }
+
+    if mirrored {
+        for b in &mut blocks {
+            b.rect = mirror(b.rect);
+            for l in &mut b.lines {
+                l.rect = mirror(l.rect);
+            }
+            if let Some(initial) = &mut b.initial {
+                initial.rect = mirror(initial.rect);
+            }
+            b.align = match b.align {
+                Align::Left => Align::Right,
+                Align::Right => Align::Left,
+                same => same,
+            };
+        }
     }
 
     // Rotated runs: one protected block each, so they are never touched.
@@ -2113,7 +2229,7 @@ fn is_ideograph(c: char) -> bool {
 }
 
 /// Letters of the scripts written from right to left.
-fn is_rtl(c: char) -> bool {
+pub(crate) fn is_rtl(c: char) -> bool {
     matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
         && !is_mark(c)
         && !c.is_numeric()
@@ -2250,7 +2366,7 @@ fn look(content: &PageContent, run: usize, base: &TextStyle) -> Look {
         (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]);
     (
         r.font.bold,
-        r.font.italic,
+        r.font.italic || r.slanted,
         r.font.fixed_pitch,
         if far { color } else { base.color },
     )
@@ -2377,7 +2493,7 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
         font_size: size,
         color: (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]),
         bold: f.bold,
-        italic: f.italic,
+        italic: f.italic || r.slanted,
         serif: f.serif,
         monospace: f.fixed_pitch,
     }
@@ -2419,7 +2535,7 @@ fn dominant_style(
         let r = &content.runs[run];
         let key = (
             r.font.bold,
-            r.font.italic,
+            r.font.italic || r.slanted,
             r.font.serif,
             r.font.fixed_pitch,
             r.color,
@@ -2480,6 +2596,33 @@ fn detect_align(lines: &[TextLine], block: &Rect, size: f32) -> Align {
     } else {
         Align::Left
     }
+}
+
+/// The number a list entry begins with ("3. …", "3) …"), and whether nothing follows it.
+fn item_number(line: &str) -> Option<(u32, bool)> {
+    let line = line.trim_start().trim_start_matches('(');
+    let digits = line.chars().take_while(|c| c.is_numeric()).count();
+    if !(1..=2).contains(&digits) {
+        return None;
+    }
+    let number = line
+        .chars()
+        .take(digits)
+        .try_fold(0, |n, c| Some(n * 10 + digit_value(c)?))?;
+    let rest: String = line.chars().skip(digits).collect();
+    let rest = rest.strip_prefix(['.', ')', '।', '、', '．'])?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        .then(|| (number, rest.trim().is_empty()))
+}
+
+/// The value of a digit, in the numerals of any of the scripts lists are numbered with.
+fn digit_value(c: char) -> Option<u32> {
+    const ZEROS: [char; 6] = [
+        '0', '\u{0660}', '\u{06F0}', '\u{0966}', '\u{09E6}', '\u{FF10}',
+    ];
+    ZEROS
+        .iter()
+        .find_map(|&z| (c as u32).checked_sub(z as u32).filter(|n| *n < 10))
 }
 
 /// "example, 359", "merging, 391–393", or nothing but numbers: the way an entry of an index ends.
