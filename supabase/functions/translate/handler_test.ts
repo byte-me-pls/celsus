@@ -1,7 +1,7 @@
 // `deno test handler_test.ts`
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1';
 
-import { type Deps, LEAST_CHARGED, MAX_BODY, MAX_CHARACTERS, handle, room, upstreamFrom, vet } from './handler.ts';
+import { type Deps, LEAST_CHARGED, MAX_BODY, MAX_CHARACTERS, handle, pseudo, room, upstreamFrom, vet } from './handler.ts';
 
 const TOKEN = 'a-readers-access-token';
 const SYSTEM =
@@ -208,4 +208,22 @@ Deno.test('the settings are checked', () => {
   );
   assertThrows(() => upstreamFrom(env({ ...good, UPSTREAM_KEY: '' })));
   assertThrows(() => upstreamFrom(env({ ...good, UPSTREAM_EXTRA: '[1]' })));
+});
+
+Deno.test('a project without a key answers itself, and counts the characters all the same', async () => {
+  const { deps, log } = world();
+  deps.upstream = upstreamFrom((name) => (name === 'UPSTREAM_URL' ? 'stand-in' : undefined));
+  const text = 'Habe nun, ach! <i>Philosophie</i>, Juristerei und Medizin, und leider auch Theologie durchaus studiert';
+  const response = await handle(chat(request(asked([{ id: 'p1-b0', text }, { id: 'p1-b1', text: 'Und' }]))), deps);
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(JSON.parse(body.choices[0].message.content).translations, [
+    { id: 'p1-b0', text: 'Hábé nún, ách! <i>Phílósóphíé</i>, Júrístéréí únd Médízín, únd léídér áúch Théólógíé dúrcháús stúdíért' },
+    { id: 'p1-b1', text: 'Únd' },
+  ]);
+  assertEquals(pseudo('<a href="u">Oui</a>'), '<a href="u">Óúí</a>');
+  // No model was asked, and the reader's allowance was used as with one.
+  assertEquals(log.calls, []);
+  assertEquals(log.reserved, [Math.max(text.length + 'Und'.length, LEAST_CHARGED)]);
+  assertEquals(log.settled, [['r1', true]]);
 });

@@ -36,6 +36,15 @@ supabase functions deploy translate
 supabase db push
 ```
 
+Before there is a key, the function can answer itself, to try the whole path with a real project: sign-in, the
+allowance, purchases. It gives the text back with accents on its vowels, as the test provider does, and takes
+the reader's characters as a model would. Set the three secrets above when the key is there.
+
+```sh
+supabase secrets set UPSTREAM_URL=stand-in
+supabase functions deploy translate
+```
+
 And, for purchases, the secret RevenueCat is set to send (in RevenueCat: Integrations, Webhooks, with the
 Authorization header `Bearer <secret>` and the address `https://<project>.supabase.co/functions/v1/purchases`):
 

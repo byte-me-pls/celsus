@@ -41,7 +41,47 @@ export type Upstream = {
   extra: Record<string, unknown>;
   /** How long to wait for an answer, in milliseconds. */
   wait: number;
+  /** No model is asked: the function answers itself, as `standIn` does. For a project that has no key yet. */
+  standIn?: boolean;
 };
+
+/** What UPSTREAM_URL is set to for a project that answers itself. */
+export const STAND_IN = 'stand-in';
+
+/**
+ * What the stand-in "translates" `text` to: the same words with accents on their vowels, as the test provider
+ * does (`crates/celsus-testapi`). Tags such as `<i>` and everything that is not a plain vowel stay as they are.
+ */
+export function pseudo(text: string): string {
+  const accents: Record<string, string> = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú', A: 'Á', E: 'É', I: 'Í', O: 'Ó', U: 'Ú' };
+  let inTag = false;
+  let out = '';
+  for (const c of text) {
+    if (c === '<') inTag = true;
+    else if (c === '>') inTag = false;
+    out += inTag ? c : (accents[c] ?? c);
+  }
+  return out;
+}
+
+/** The stand-in's answer to a request, in the shape a model's answer has. */
+function standIn(messages: { role: string; content: string }[]): Response {
+  const asked = messages[messages.length - 1]?.content ?? '';
+  let blocks: unknown;
+  try {
+    blocks = (JSON.parse(asked) as Json).blocks;
+  } catch {
+    blocks = undefined;
+  }
+  const translations = (Array.isArray(blocks) ? blocks : []).filter(isObject).map((b) => ({
+    id: b.id,
+    text: pseudo(typeof b.text === 'string' ? b.text : ''),
+  }));
+  return Response.json({
+    choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ translations }) }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 0, completion_tokens: 0 },
+  });
+}
 
 /** The name the app asks for. Any other is not offered. */
 export const MODEL = 'celsus';
@@ -256,7 +296,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
   };
   let reply: Response;
   try {
-    reply = await (deps.fetch ?? fetch)(`${up.url}/chat/completions`, {
+    reply = up.standIn ? standIn(vetted.messages) : await (deps.fetch ?? fetch)(`${up.url}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${up.key}` },
       body: JSON.stringify(sent),
@@ -314,6 +354,9 @@ export function upstreamFrom(env: (name: string) => string | undefined): Upstrea
     if (!value) throw new Error(`${name} is not set`);
     return value;
   };
+  if (env('UPSTREAM_URL')?.trim() === STAND_IN) {
+    return { url: STAND_IN, key: '', model: STAND_IN, tokensField: 'max_tokens', extra: {}, wait: 0, standIn: true };
+  }
   const url = need('UPSTREAM_URL').replace(/\/+$/, '');
   // The key Celsus pays with goes to this address; only a test may send it unencrypted, to a test provider.
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(`${url}/`);

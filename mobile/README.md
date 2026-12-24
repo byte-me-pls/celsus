@@ -122,7 +122,8 @@ export CELSUS_UPLOAD_STORE_FILE=/path/to/upload.keystore CELSUS_UPLOAD_STORE_PAS
 cd app && npx expo prebuild --platform android && cd android && ./gradlew bundleRelease
 ```
 
-The store's texts and the privacy policy are in `store/`.
+The store's texts and the privacy policy are in `store/`. The accounts and settings to make before a release, step by step, are in
+`GOING-LIVE.md`.
 
 ## Building for iOS
 
