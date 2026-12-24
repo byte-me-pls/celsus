@@ -653,18 +653,24 @@ fn build(
     // Text that turns round (from a language read from the left to one read from the right, or back) lines up on
     // the other side of its column.
     let mut turned = turned_edges(layout, items, rtl);
-    // An item of a list stays beside its bullet, which is a drawing and does not change sides.
+    // An item of a list stays beside its bullet, which is a drawing and does not change sides: its lines end
+    // at the bullet as they did.
+    let mut hugs = vec![false; n];
     if !rtl {
-        for (edge, it) in turned.iter_mut().zip(items) {
-            let (r, size) = (&it.block.rect, it.block.style.font_size);
-            if obstacles.iter().any(|o| {
-                o.width() < size * 0.8
-                    && o.height() < size * 0.8
-                    && (-0.5..=size * 2.5).contains(&(o.x0 - r.x1))
-                    && o.y0 > r.y0
-                    && o.y1 < it.block.lines[0].baseline + size * 0.3
-            }) {
-                *edge = None;
+        for (i, it) in items.iter().enumerate() {
+            let (line, size) = (&it.block.lines[0].rect, it.block.style.font_size);
+            if turned[i].is_some()
+                && obstacles.iter().any(|o| {
+                    let y = (o.y0 + o.y1) / 2.0;
+                    o.width() < size * 0.8
+                        && o.height() < size * 0.8
+                        && (-0.5..=size * 2.5).contains(&(o.x0 - line.x1))
+                        && y > line.y0
+                        && y < line.y1
+                })
+            {
+                turned[i] = None;
+                hugs[i] = true;
             }
         }
     }
@@ -716,6 +722,8 @@ fn build(
             align = Align::Left;
         }
         if rtl && matches!(align, Align::Left | Align::Justify) {
+            align = Align::Right;
+        } else if hugs[i] {
             align = Align::Right;
         } else if !rtl && align == Align::Right && turned[i].is_some() {
             // Arabic set from the right is set from the left in a language read that way.
