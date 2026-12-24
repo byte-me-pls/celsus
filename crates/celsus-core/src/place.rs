@@ -1236,17 +1236,34 @@ fn turned_edges(layout: &PageLayout, items: &[Item], rtl: bool) -> Vec<Option<f3
                 .iter()
                 .position(|o| o.id == b.id)
                 .is_some_and(|k| next[k].is_some());
+            // The labels of the column: those that begin where this one does, one under the other without a
+            // break of more than a few lines.
+            let mut column: Vec<(&TextBlock, Option<f32>)> = blocks
+                .iter()
+                .zip(&next)
+                .filter(|(o, next)| {
+                    (forward(&o.rect).0 - start).abs() <= 1.0
+                        && next.is_some() == in_row
+                        && (o.style.font_size - b.style.font_size).abs() <= b.style.font_size * 0.6
+                })
+                .map(|(o, next)| (o, *next))
+                .collect();
+            column.sort_by(|x, y| x.0.rect.y0.total_cmp(&y.0.rect.y0));
+            let at = column.iter().position(|(o, _)| o.id == b.id)?;
+            let near =
+                |x: &TextBlock, y: &TextBlock| y.rect.y0 - x.rect.y1 <= b.style.font_size * 4.0;
+            let mut from = at;
+            while from > 0 && near(column[from - 1].0, column[from].0) {
+                from -= 1;
+            }
+            let mut to = at;
+            while to + 1 < column.len() && near(column[to].0, column[to + 1].0) {
+                to += 1;
+            }
             let mut edge = end;
             let mut stop = f32::MAX;
-            for (o, next) in blocks.iter().zip(&next) {
-                let (x0, x1) = forward(&o.rect);
-                if (x0 - start).abs() > 1.0
-                    || next.is_some() != in_row
-                    || (o.style.font_size - b.style.font_size).abs() > b.style.font_size * 0.6
-                {
-                    continue;
-                }
-                edge = edge.max(x1);
+            for (o, next) in &column[from..=to] {
+                edge = edge.max(forward(&o.rect).1);
                 if let Some(next) = next {
                     stop = stop.min(next - b.style.font_size * 0.5);
                 }
@@ -2155,6 +2172,37 @@ mod tests {
         ]);
         let out = solve_page(&layout, &[("a", words(9.0))]);
         assert!(out[0].is_none());
+    }
+
+    #[test]
+    fn labels_that_began_at_one_edge_end_at_one_edge_when_read_the_other_way() {
+        // Three labels of a form, one under the other, each as long as its words: in Arabic they begin at the
+        // right, together, where the longest of them ended.
+        let layout = page(vec![
+            block("a", 50.0, 100.0, 100.0, 1, false),
+            block("b", 50.0, 150.0, 120.0, 1, false),
+            block("c", 50.0, 130.0, 140.0, 1, false),
+        ]);
+        let items: Vec<Item> = layout
+            .blocks
+            .iter()
+            .map(|block| Item {
+                block,
+                text: "word word",
+                measure: &Mono,
+                companion: false,
+                initial: None,
+                confined: false,
+                boxed: false,
+            })
+            .collect();
+        for (rtl, edge) in [(true, 150.0), (false, 50.0)] {
+            for p in solve(&layout, &[], &items, rtl) {
+                let line = &p.expect("placed").lines[0];
+                let at = if rtl { line.x + line.width } else { line.x };
+                assert!((at - edge).abs() < 0.5, "{rtl}: {at}");
+            }
+        }
     }
 
     #[test]

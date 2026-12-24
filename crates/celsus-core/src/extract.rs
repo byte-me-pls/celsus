@@ -1467,11 +1467,14 @@ pub fn extract_page_in(
             if let Some(initial) = &mut b.initial {
                 initial.rect = mirror(initial.rect);
             }
-            b.align = match b.align {
-                Align::Left => Align::Right,
-                Align::Right => Align::Left,
-                same => same,
-            };
+            // One line says nothing about how it is set, and is called set from the left on any page.
+            if b.lines.len() >= 2 {
+                b.align = match b.align {
+                    Align::Left => Align::Right,
+                    Align::Right => Align::Left,
+                    same => same,
+                };
+            }
         }
     }
 

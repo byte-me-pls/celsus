@@ -588,3 +588,104 @@ fn a_footnote_sign_goes_with_the_name_it_is_set_against() {
     let text = blocks(content).join(" ");
     assert!(text.contains("Gal*"), "{text}");
 }
+
+/// Three lines of a list, each as long as the others, with `mark` drawn before each.
+fn list(mark: impl Fn(usize, f32) -> String) -> Vec<String> {
+    let lines = [
+        "Calculate the distance of each trip",
+        "Eliminate the stops and the idling",
+        "Set the cruising speed to forty mph",
+    ];
+    let mut content = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let y = 700.0 - 14.0 * i as f32;
+        content += &mark(i, y);
+        content += &format!("BT /F1 12 Tf 90 {y} Td ({line}) Tj ET\n");
+    }
+    blocks(&content)
+}
+
+#[test]
+fn a_spot_drawn_before_a_line_begins_an_item_of_a_list() {
+    // Without the spots the three lines are a paragraph; with them, three items.
+    assert_eq!(list(|_, _| String::new()).len(), 1);
+    let items = list(|_, y| format!("80 {} 3 3 re f\n", y + 2.0));
+    assert_eq!(items.len(), 3, "{items:?}");
+}
+
+#[test]
+fn numbers_that_count_up_begin_the_items_of_a_list() {
+    let lines = [
+        "1. Calculate the distance of each trip",
+        "2. Eliminate the stops and the idling",
+        "3. Set the cruising speed to forty mph",
+    ];
+    let content: String = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("BT /F1 12 Tf 90 {} Td ({l}) Tj ET\n", 700 - 14 * i))
+        .collect();
+    assert_eq!(blocks(&content).len(), 3);
+}
+
+/// One glyph of Helvetica that says it reads `text`, at `x` on the line at `y`.
+fn reads_at(text: &str, x: f32, y: f32) -> String {
+    reads_as(text, x).replace(" 700 Td", &format!(" {y} Td"))
+}
+
+#[test]
+fn the_short_last_line_of_a_hebrew_paragraph_ends_on_the_left() {
+    // Two full lines and a last line that begins at the right edge with them and stops short: read from the
+    // left it would be a line set far in, the start of something else.
+    let mut content = String::new();
+    for (row, letters) in [20, 20, 8].into_iter().enumerate() {
+        for k in 0..letters {
+            let x = 72.0 + 6.7 * (20 - letters + k) as f32;
+            content += &reads_at("ש", x, 700.0 - 14.0 * row as f32);
+        }
+    }
+    let doc = celsus_pdf::Document::load(page(&content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let blocks = &extracted.layout.blocks;
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].lines.len(), 3);
+    // And the block stands where it was drawn.
+    assert!(
+        (blocks[0].rect.x0 - 72.0).abs() < 1.0,
+        "{:?}",
+        blocks[0].rect
+    );
+}
+
+#[test]
+fn an_arabic_letter_drawn_after_its_mark_stands_on_its_line() {
+    // Browsers draw the mark first, raised, and give the pair's text to it; the letter follows without any.
+    let mut content = String::new();
+    for k in 0..4 {
+        content += &reads_as("ب", 72.0 + 6.7 * k as f32);
+    }
+    content += "BT /F1 12 Tf 1 0 0 1 98.8 700 Tm /Span << /ActualText <FEFF064A0651> >> BDC \
+                0 8 Td (a) Tj 0 -8 Td (a) Tj EMC ET\n";
+    for k in 5..9 {
+        content += &reads_as("ب", 72.0 + 6.7 * k as f32);
+    }
+    let text = blocks(&content);
+    assert_eq!(text.len(), 1, "{text:?}");
+}
+
+#[test]
+fn upright_letters_leaned_over_by_the_text_matrix_are_italics() {
+    let style = |content: &str| {
+        let doc = celsus_pdf::Document::load(page(content)).unwrap();
+        let pages = doc.pages().unwrap();
+        let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+        extracted.layout.blocks[0].style.italic
+    };
+    assert!(style(
+        "BT /F1 12 Tf 1 0 0.2126 1 72 700 Tm (Leaning words) Tj ET"
+    ));
+    assert!(!style(
+        "BT /F1 12 Tf 1 0 0 1 72 700 Tm (Upright words) Tj ET"
+    ));
+}
