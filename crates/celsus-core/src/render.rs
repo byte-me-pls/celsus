@@ -535,6 +535,7 @@ impl<'d> BookWriter<'d> {
                 .zip(&shapers)
                 .filter(|(e, _)| !e.companion && e.initial.is_empty())
                 .filter(|(e, _)| e.block.lines.len() == 1 || e.block.keeps_lines())
+                .filter(|(e, _)| !is_stack(e.block))
                 .filter_map(|(e, shaper)| {
                     let b = e.block;
                     let widest = e
@@ -1941,6 +1942,16 @@ fn table_ink(content: &PageContent, crop: [f64; 4]) -> widen::Ink {
     }
     ink.solid.extend(content.images.iter().map(to_rect));
     ink
+}
+
+/// Text written downwards, one letter to a line, as beside the axis of a chart: it is as wide as one letter
+/// whatever it says, and no table is given other widths for it.
+fn is_stack(block: &crate::layout::TextBlock) -> bool {
+    block.lines.len() >= 2
+        && block
+            .lines
+            .iter()
+            .all(|l| l.text.trim().chars().count() == 1)
 }
 
 /// A coloured shape with no letter on it is part of a figure, the bar of a chart, and not the ground of a
