@@ -721,9 +721,7 @@ fn build(
         if align == Align::Justify && kind != Kind::Running {
             align = Align::Left;
         }
-        if rtl && matches!(align, Align::Left | Align::Justify) {
-            align = Align::Right;
-        } else if hugs[i] {
+        if (rtl && matches!(align, Align::Left | Align::Justify)) || hugs[i] {
             align = Align::Right;
         } else if !rtl && align == Align::Right && turned[i].is_some() {
             // Arabic set from the right is set from the left in a language read that way.
