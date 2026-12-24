@@ -111,7 +111,11 @@ const fn step(squeeze: f32, lead: f32, scale: f32, gap: f32) -> Step {
     }
 }
 
-const LADDER: &[Step] = &[
+const LADDER: &[Step] = DEEP_LADDER.split_at(12).0;
+
+/// The ladder with the rungs under it that a label of a few lines goes down when nothing else left room for it,
+/// before its original is kept: on two lines at a small size it still reads better than text left untranslated.
+const DEEP_LADDER: [Step; 15] = [
     step(1.0, 1.0, 1.0, 1.0),
     step(0.97, 1.0, 1.0, 1.0),
     step(0.95, 0.97, 1.0, 0.9),
@@ -124,6 +128,9 @@ const LADDER: &[Step] = &[
     step(0.93, 0.93, 0.76, 0.5),
     step(0.93, 0.93, 0.72, 0.5),
     step(0.93, 0.93, MIN_SCALE, 0.5),
+    step(0.92, 0.93, 0.64, 0.5),
+    step(0.9, 0.93, 0.58, 0.5),
+    step(0.88, 0.93, 0.52, 0.5),
 ];
 
 /// What is tried to keep a single line on one line, and the entries of a list on one line each, before the text
@@ -184,6 +191,8 @@ struct Shape {
 }
 
 struct Node {
+    /// Nothing else left room for it: it may go down the rungs of the last resort.
+    deep: bool,
     r: Rect,
     size0: f32,
     /// Baseline distance as a multiple of the size.
@@ -1002,6 +1011,7 @@ fn build(
         }
         .unwrap_or_else(|| usual_ratio(size0));
         nodes[i] = Some(Node {
+            deep: state.small[i] && b.lines.len() <= 4,
             r,
             size0,
             ratio,
@@ -1085,6 +1095,7 @@ fn build(
             }
         }
         nodes[n + k] = Some(Node {
+            deep: false,
             r,
             size0: 0.0,
             ratio: 1.0,
@@ -1316,6 +1327,11 @@ fn entry_indent(item: &Item, node: &Node, k: usize) -> f32 {
     }
 }
 
+/// The rungs a block may go down.
+fn ladder(node: &Node) -> &'static [Step] {
+    if node.deep { &DEEP_LADDER } else { LADDER }
+}
+
 fn smallest(size0: f32) -> f32 {
     (size0 * MIN_SCALE).max(MIN_SIZE).min(size0)
 }
@@ -1397,8 +1413,8 @@ fn shape_at(i: usize, item: &Item, node: &Node, level: usize, cache: &mut ShapeC
     if let Some(s) = cache.get(&key) {
         return s.clone();
     }
-    let step = &LADDER[level];
-    let size = (node.size0 * step.scale).max(smallest(node.size0));
+    let step = &ladder(node)[level];
+    let size = (node.size0 * step.scale).max(floor_at(node.size0, step.scale));
     let m = Squeezed {
         inner: item.measure,
         by: step.squeeze,
@@ -1444,15 +1460,15 @@ fn shape_at(i: usize, item: &Item, node: &Node, level: usize, cache: &mut ShapeC
     // further down gives it a line of its own: a long address may not fit at any size, and is not worth the
     // smaller type.
     let room = width - node.indent.first.max(node.indent.rest);
-    let last = &LADDER[LADDER.len() - 1];
+    let last = &ladder(node)[ladder(node).len() - 1];
     let narrowest = Squeezed {
         inner: item.measure,
         by: last.squeeze,
     };
-    let cramped = level + 1 < LADDER.len()
+    let cramped = level + 1 < ladder(node).len()
         && item.text.split_whitespace().any(|word| {
             m.width(word, size) > room + 0.05
-                && narrowest.width(word, smallest(node.size0)) <= room + 0.05
+                && narrowest.width(word, floor_at(node.size0, last.scale)) <= room + 0.05
         });
     let scale = size / node.size0;
     let shape = Shape {
@@ -1599,9 +1615,9 @@ fn attempt(
                     .map(|nd| shape_of(i, items, nd, level[i], cache))
             })
             .collect();
-        if let Some(i) = (0..n)
-            .find(|&i| shapes[i].as_ref().is_some_and(|s| s.cramped) && level[i] + 1 < LADDER.len())
-        {
+        if let Some(i) = (0..n).find(|&i| {
+            shapes[i].as_ref().is_some_and(|s| s.cramped) && level[i] + 1 < ladder(node(i)).len()
+        }) {
             level[i] += 1;
             continue;
         }
@@ -1673,7 +1689,7 @@ fn attempt(
                 continue;
             }
             let now = height(i);
-            let Some(to) = (level[i] + 1..LADDER.len())
+            let Some(to) = (level[i] + 1..ladder(node(i)).len())
                 .find(|&l| shape_at(i, &items[i], node(i), l, cache).height < now - 0.05)
             else {
                 continue;
@@ -2209,6 +2225,50 @@ mod tests {
                 assert!((at - edge).abs() < 0.5, "{rtl}: {at}");
             }
         }
+    }
+
+    #[test]
+    fn a_label_far_too_long_for_its_cell_goes_onto_two_small_lines() {
+        // A cell 50 points wide and 17 high, its label one line of 10 points. The translation is three times
+        // as long: too long for one line at any size a last resort allows, and it fits on two small ones.
+        let layout = page(vec![
+            block("cell", 50.0, 100.0, 100.0, 1, false),
+            block("title", 50.0, 150.0, 60.0, 1, false),
+        ]);
+        let rule = |y: f32| Rect {
+            x0: 40.0,
+            y0: y,
+            x1: 110.0,
+            y1: y + 0.5,
+        };
+        let wall = |x: f32| Rect {
+            x0: x,
+            y0: 95.5,
+            x1: x + 0.5,
+            y1: 113.5,
+        };
+        let obstacles = [rule(95.5), rule(113.0), wall(47.0), wall(102.5)];
+        let items = [Item {
+            block: &layout.blocks[0],
+            text: "word wordwordwordw wordword",
+            measure: &Mono,
+            companion: false,
+            initial: None,
+            confined: false,
+            boxed: false,
+        }];
+        let out = solve(&layout, &obstacles, &items, false);
+        let p = out[0].as_ref().expect("translated, not kept");
+        assert_eq!(p.lines.len(), 2);
+        assert!(p.size >= 4.5 && p.size < 7.0, "{}", p.size);
+        for line in &p.lines {
+            assert!(line.x >= 47.5 && line.x + line.width <= 102.5, "{line:?}");
+        }
+        let (top, bottom) = (
+            p.lines[0].baseline - p.size * 0.8,
+            p.lines[1].baseline + p.size * 0.2,
+        );
+        assert!(top >= 96.0 && bottom <= 113.0, "{top} to {bottom}");
     }
 
     #[test]
