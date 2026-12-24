@@ -508,6 +508,24 @@ pub fn extract_page_in(
             obstacles.push(r);
         }
     }
+    // A white spot on a coloured ground shows as well as a black one on white: the bullets of a slide.
+    let grounds: Vec<Rect> = drawn()
+        .filter(|(p, _)| p.filled && p.fill != [255, 255, 255])
+        .map(|(_, b)| to_rect(b))
+        .collect();
+    for r in drawn()
+        .filter(|(p, _)| p.filled && !p.stroked && p.fill == [255, 255, 255])
+        .map(|(_, b)| to_rect(b))
+    {
+        if r.width() <= 9.0
+            && r.height() <= 9.0
+            && grounds
+                .iter()
+                .any(|g| g.x0 <= r.x0 && g.y0 <= r.y0 && g.x1 >= r.x1 && g.y1 >= r.y1)
+        {
+            obstacles.push(r);
+        }
+    }
     // The smallest container that holds a rectangle.
     let container_of = |r: &Rect| -> Option<usize> {
         let (cx, cy) = ((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
