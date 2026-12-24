@@ -1930,15 +1930,32 @@ fn table_ink(content: &PageContent, crop: [f64; 4]) -> widen::Ink {
                 .map(|g| to_rect(&g.bounds)),
         );
     }
+    let letters = ink.solid.clone();
     for p in &content.paths {
-        if p.is_rect {
-            ink.boxes.push(to_rect(&p.bounds));
+        let r = to_rect(&p.bounds);
+        if p.is_rect && !is_figure(p, &r, &letters) {
+            ink.boxes.push(r);
         } else {
-            ink.solid.push(to_rect(&p.bounds));
+            ink.solid.push(r);
         }
     }
     ink.solid.extend(content.images.iter().map(to_rect));
     ink
+}
+
+/// A coloured shape with no letter on it is part of a figure, the bar of a chart, and not the ground of a
+/// cell: drawn wider it would show another value. Grounds are pale, or have their text on them; rules are thin.
+fn is_figure(path: &celsus_pdf::interp::PathItem, r: &Rect, letters: &[Rect]) -> bool {
+    let [red, green, blue] = path.fill.map(f32::from);
+    let pale = 0.3 * red + 0.59 * green + 0.11 * blue > 200.0;
+    path.filled
+        && !pale
+        && r.width() > 3.0
+        && r.height() > 3.0
+        && !letters.iter().any(|l| {
+            let (x, y) = ((l.x0 + l.x1) / 2.0, (l.y0 + l.y1) / 2.0);
+            x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1
+        })
 }
 
 fn refill_leader(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Option<String> {
@@ -2047,6 +2064,43 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_coloured_shape_without_a_letter_on_it_is_not_cut_as_a_ground() {
+        let path = |fill: [u8; 3]| celsus_pdf::interp::PathItem {
+            bounds: [0.0; 4],
+            is_rect: true,
+            stroked: false,
+            filled: true,
+            fill,
+            after: 0,
+        };
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect { x0, y0, x1, y1 };
+        let letter = [rect(104.0, 52.0, 110.0, 60.0)];
+        // The bar of a chart.
+        assert!(is_figure(
+            &path([90, 90, 90]),
+            &rect(200.0, 50.0, 240.0, 300.0),
+            &letter
+        ));
+        // The dark ground of a heading cell, its label on it.
+        assert!(!is_figure(
+            &path([90, 90, 90]),
+            &rect(100.0, 50.0, 180.0, 64.0),
+            &letter
+        ));
+        // The pale ground of an empty cell, and a rule drawn as a thin filled box.
+        assert!(!is_figure(
+            &path([235, 235, 235]),
+            &rect(200.0, 50.0, 240.0, 64.0),
+            &letter
+        ));
+        assert!(!is_figure(
+            &path([0, 0, 0]),
+            &rect(40.0, 70.0, 500.0, 71.0),
+            &letter
+        ));
+    }
 
     /// A file of numbered objects with a cross-reference table.
     fn file(objects: &[&str]) -> Vec<u8> {
