@@ -2201,7 +2201,7 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
                     rows[hi].iter().map(|&i| &glyphs[i]).any(|h| {
                         let rise = h.baseline - first.baseline;
                         !h.space
-                            && h.size >= first.size * 1.2
+                            && h.size >= first.size * 1.15
                             && h.size <= first.size * 2.2
                             && rise > -h.size * 0.4
                             && rise < h.size * 0.75
