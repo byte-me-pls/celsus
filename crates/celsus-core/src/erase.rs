@@ -6,7 +6,10 @@
 //! nearby is laid over the fill, so that nothing marks where the words were.
 
 use celsus_pdf::interp::{Matrix, apply, invert};
-use celsus_pdf::{Document, ObjRef, object::get};
+use celsus_pdf::{
+    Document, ObjRef,
+    object::{Object, get},
+};
 
 /// A scanned picture drawn on a page, open for taking words out of it.
 pub struct Scan {
@@ -41,6 +44,22 @@ impl Scan {
             .and_then(|b| b.as_i64())
             != Some(8)
         {
+            return None;
+        }
+        // A picture in the four inks of a press is not read back in the colours it prints in.
+        let inks = match doc.get_in(dict, "ColorSpace").as_deref() {
+            Some(Object::Name(n)) => n == b"DeviceCMYK",
+            Some(Object::Array(a)) => a.get(1).is_some_and(|profile| {
+                doc.resolve(profile).is_ok_and(|p| {
+                    p.as_stream()
+                        .and_then(|s| get(&s.dict, "N"))
+                        .and_then(Object::as_i64)
+                        == Some(4)
+                })
+            }),
+            _ => false,
+        };
+        if inks {
             return None;
         }
         let from_page = invert(ctm)?;

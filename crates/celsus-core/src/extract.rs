@@ -1705,14 +1705,16 @@ enum Spelled {
     Codes,
 }
 
-/// The fonts of the page whose text is not words: fonts that do not say what their letters are, where a
-/// quarter of what reads as Latin words could be none ("osQ", "fl¼kar", "wdb¨vÝ").
+/// The fonts of the page whose text is not words: fonts that do not say what their letters are, where much of
+/// what reads as Latin words could be none, in each of three ways: a sign inside the word that no word
+/// carries ("fl¼kar", "wdb¨vÝ"), a capital after a small letter ("osQ"), and no vowel at all ("lkFk"). One
+/// of these alone is found in honest text: names of things in a program, the short forms of an invoice.
 fn unread_fonts(
     content: &interp::PageContent,
     glyphs: &[G],
     lines: &[Line],
 ) -> Vec<*const celsus_pdf::font::Font> {
-    let mut words: HashMap<*const celsus_pdf::font::Font, (usize, usize)> = HashMap::new();
+    let mut words: HashMap<*const celsus_pdf::font::Font, [usize; 4]> = HashMap::new();
     for line in lines {
         // The words of the line as they are read, with the spaces that are only gaps on the page, and for
         // each the font of the line: a word or two in another one do not change what the line is set in.
@@ -1735,23 +1737,27 @@ fn unread_fonts(
             continue;
         }
         for word in line_text(glyphs, &line.glyphs).split_whitespace() {
-            if let Some(word) = latin_word(word) {
+            if let Some(signs) = unlike_a_word(word) {
                 let n = words.entry(font).or_default();
-                n.0 += 1;
-                n.1 += usize::from(!word);
+                n[0] += 1;
+                for (count, sign) in n[1..].iter_mut().zip(signs) {
+                    *count += usize::from(sign);
+                }
             }
         }
     }
     words
         .into_iter()
-        .filter(|&(_, (all, odd))| all >= 20 && odd * 4 >= all)
+        .filter(|&(_, [all, sign, capital, mute])| {
+            all >= 40 && sign * 20 >= all && capital * 5 >= all && mute * 8 >= all
+        })
         .map(|(font, _)| font)
         .collect()
 }
 
-/// Whether `text` could be a word written in Latin letters; nothing where it has no such letters to tell by.
-/// A capital after a small letter, or a sign inside it that no word carries, says it is none.
-fn latin_word(text: &str) -> Option<bool> {
+/// What makes `text` unlike a word written in Latin letters: a sign inside it that no word carries, a
+/// capital after a small letter, no vowel among its letters. Nothing where it has no such letters to tell by.
+fn unlike_a_word(text: &str) -> Option<[bool; 3]> {
     let letter = |c: char| c.is_alphabetic() || c.is_ascii_digit();
     let chars: Vec<char> = text.trim_matches(|c| !letter(c)).chars().collect();
     if chars.len() < 2
@@ -1760,13 +1766,15 @@ fn latin_word(text: &str) -> Option<bool> {
     {
         return None;
     }
-    let odd = chars
+    let sign = chars
+        .iter()
+        .any(|&c| !letter(c) && !"-'’./,:@_".contains(c));
+    let capital = chars
         .windows(2)
-        .any(|p| p[0].is_lowercase() && p[1].is_uppercase())
-        || chars
-            .iter()
-            .any(|&c| !letter(c) && !"-'’./,:@_".contains(c));
-    Some(!odd)
+        .any(|p| p[0].is_lowercase() && p[1].is_uppercase());
+    let mute = chars.iter().all(|c| c.is_ascii_alphabetic())
+        && !chars.iter().any(|c| "aeiouyAEIOUY".contains(*c));
+    Some([sign, capital, mute])
 }
 
 /// Single letters with spaces between them, or a row of two-digit codes: text that is shown letter by letter
@@ -2721,7 +2729,13 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
     TextStyle {
         font_name: (!f.name.is_empty()).then(|| f.name.clone()),
         font_size: size,
-        color: (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]),
+        // Text that is not shown has no colour to go by: the layer laid on a scan for searching is often
+        // set in white. What is written in its place is ink.
+        color: if r.render_mode == 3 {
+            0
+        } else {
+            (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2])
+        },
         bold: f.bold,
         italic: f.italic || r.slanted,
         serif: f.serif,

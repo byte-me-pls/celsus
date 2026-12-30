@@ -938,7 +938,9 @@ impl Interpreter<'_> {
                         self.doc.get_in(&stream.dict, "ImageMask").as_deref(),
                         Some(Object::Bool(true))
                     );
-                if one_bit {
+                // A scan covers what is under it. A picture in black and white that is partly let through,
+                // a mark across the page, is laid over a page that has its own text.
+                if one_bit && get(&stream.dict, "SMask").is_none() {
                     self.out.bitonal.push(bounds);
                 }
             }

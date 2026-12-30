@@ -567,18 +567,31 @@ fn columns_change_places_for_a_language_read_from_right_to_left() {
 
 /// A one-page PDF with a line of text and, under it, a picture with `bits` bits a pixel.
 fn text_on_a_picture(bits: u8) -> Vec<u8> {
-    let content = "q 400 0 0 30 72 690 cm /Im0 Do Q\nBT /F1 14 Tf 72 700 Td (The words of a scanned page) Tj ET";
+    let picture = format!(
+        "/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent {bits} /Length {} >>\nstream\n{}",
+        if bits == 1 { 1 } else { 8 },
+        if bits == 1 {
+            "\u{0}"
+        } else {
+            "\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}"
+        }
+    );
+    text_on(&picture, "")
+}
+
+/// A page with a line of text set over a picture: `picture` is what its object holds after the type, from
+/// the width on, and `how` what is set before the text is shown (a colour, a way of drawing it).
+fn text_on(picture: &str, how: &str) -> Vec<u8> {
+    let content = format!(
+        "q 400 0 0 30 72 690 cm /Im0 Do Q\nBT {how} /F1 14 Tf 72 700 Td (The words of a scanned page) Tj ET"
+    );
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> /XObject << /Im0 6 0 R >> >> /Contents 5 0 R >>".to_string(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
-        format!(
-            "<< /Type /XObject /Subtype /Image /Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent {bits} /Length {} >>\nstream\n{}\nendstream",
-            if bits == 1 { 1 } else { 8 },
-            if bits == 1 { "\u{0}" } else { "\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}" }
-        ),
+        format!("<< /Type /XObject /Subtype /Image {picture}\nendstream"),
     ];
     let mut pdf = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
@@ -795,6 +808,50 @@ fn the_text_layer_of_a_scanned_page_is_read_as_its_text() {
         read(8),
         (vec!["The words of a scanned page".to_string()], 0)
     );
+}
+
+/// The layer laid on a scan for searching is not shown, and often set in white. What it says is the text of
+/// the page all the same, and its translation is written in ink, not in the white of the layer.
+#[test]
+fn the_hidden_text_of_a_scan_is_not_read_as_white() {
+    let picture = "/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /Length 1 >>\nstream\n\u{0}";
+    let doc = celsus_pdf::Document::load(text_on(picture, "3 Tr 1 1 1 rg")).unwrap();
+    let pages = doc.pages().unwrap();
+    let page = extract_page(&doc, &pages[0], 1).unwrap();
+    assert_eq!(page.scans.len(), 1);
+    assert_eq!(page.layout.blocks[0].style.color, 0);
+}
+
+/// A picture in black and white that lets the page show through it, a mark across the page, is no scan: the
+/// text under it is the page's own.
+#[test]
+fn a_mark_laid_across_the_page_is_not_a_scan() {
+    let picture = "/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /SMask 6 0 R /Length 1 >>\nstream\n\u{0}";
+    let doc = celsus_pdf::Document::load(text_on(picture, "")).unwrap();
+    let pages = doc.pages().unwrap();
+    let page = extract_page(&doc, &pages[0], 1).unwrap();
+    assert_eq!(page.layout.blocks.len(), 1);
+    assert!(page.scans.is_empty());
+}
+
+/// A picture in the four inks of a press is not taken apart to take words out of it: read back, it would not
+/// be in the colours it prints in.
+#[test]
+fn a_picture_in_the_inks_of_a_press_is_left_whole() {
+    let open = |space: &str, inks: usize| {
+        let samples = "\u{0}".repeat(200 * 200 * inks);
+        let picture = format!(
+            "/Width 200 /Height 200 /ColorSpace /{space} /BitsPerComponent 8 /Length {} >>\nstream\n{samples}",
+            samples.len()
+        );
+        let doc = celsus_pdf::Document::load(text_on(&picture, "")).unwrap();
+        let pages = doc.pages().unwrap();
+        let page = extract_page(&doc, &pages[0], 1).unwrap();
+        let (id, ctm) = page.content.pictures[0];
+        celsus_core::erase::Scan::open(&doc, id, &ctm).is_some()
+    };
+    assert!(open("DeviceRGB", 3));
+    assert!(!open("DeviceCMYK", 4));
 }
 
 /// The words of a scanned page are in its picture and stay there. The translation is written over a cover in

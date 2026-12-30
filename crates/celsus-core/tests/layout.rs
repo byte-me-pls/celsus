@@ -1186,6 +1186,29 @@ fn text_of_a_font_that_draws_another_script_is_left_as_it_is() {
         "{:?}",
         blocks(&content)
     );
+    // A page that names the parts of a program has capitals inside its words, and that is all: the heading
+    // over them is a heading to translate.
+    let names = [
+        "fillStyle strokeStyle shadowColor shadowBlur shadowOffsetX shadowOffsetY lineCap",
+        "createLinearGradient createRadialGradient createPattern addColorStop lineJoin",
+        "lineWidth miterLimit getLineDash setLineDash lineDashOffset globalAlpha textAlign",
+        "textBaseline fillText strokeText measureText drawImage createImageData getImageData",
+        "putImageData clearRect fillRect strokeRect beginPath closePath moveTo lineTo",
+        "bezierCurveTo quadraticCurveTo arcTo isPointInPath isPointInStroke drawFocusIfNeeded",
+    ];
+    let mut content =
+        "BT /F1 14 Tf 72 740 Td (Colors, styles and shadows of the page) Tj ET\n".to_string();
+    for (i, line) in names.iter().enumerate() {
+        content += &format!("BT /F1 10 Tf 72 {} Td ({line}) Tj ET\n", 710 - 14 * i);
+    }
+    let doc = celsus_pdf::Document::load(page(&content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert!(
+        !extracted.layout.blocks[0].protected,
+        "{:?}",
+        blocks(&content)
+    );
 }
 
 #[test]
