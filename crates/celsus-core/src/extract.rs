@@ -822,6 +822,14 @@ pub fn extract_page_in(
             .max_by_key(|((_, lead), n)| (**n, -*lead))
             .map(|((_, lead), _)| *lead as f32 / 4.0)
     };
+    // A distance that lines of this size stand apart at several times on the page, if not most often: a page
+    // with a long table has more rows than its paragraphs have lines.
+    let often = |size: f32, leading: f32| {
+        let key = (size * 2.0).round() as i32;
+        seen.iter().any(|((s, lead), n)| {
+            *s == key && *n >= 3 && (*lead as f32 / 4.0 - leading).abs() <= 0.5
+        })
+    };
     // A typescript: the lines seen most often on the page stand twice their size apart or more. Its headings
     // are spaced the same way.
     let typescript = seen
@@ -1088,6 +1096,7 @@ pub fn extract_page_in(
                 && gap < size * 1.7
                 && leading < size * 2.8
                 && (usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.15)
+                    || often(prev.size, leading)
                     || before.is_some_and(|b| (leading - b).abs() <= leading * 0.15)
                     || next_leading[li].is_some_and(|n| (leading - n).abs() <= leading * 0.15)
                     || typescript.is_some_and(|by| (leading / size - by).abs() <= by * 0.15))

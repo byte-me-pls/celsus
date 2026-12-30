@@ -374,6 +374,33 @@ fn roman_at_the_end_of_a_name_is_the_upright_cut_not_a_face_with_serifs() {
 }
 
 #[test]
+fn a_long_table_does_not_hide_the_spacing_of_the_paragraphs() {
+    // A report set with wide spacing: a paragraph of five lines, one of three whose last line stands lower for
+    // the figure raised in it, and a table with more rows than both have lines, further apart than those.
+    let line = |y: f32, text: &str| format!("BT /F2 10.5 Tf 72 {y} Td ({text}) Tj ET\n");
+    let full = "The programme reached four hundred and twelve schools in all of the districts of the region";
+    let mut content = String::new();
+    for k in 0..5 {
+        content += &line(740.0 - 21.45 * k as f32, full);
+    }
+    content += &line(600.0, full);
+    content += &line(578.55, full);
+    content += &line(
+        553.45,
+        "and most of the money came from the federal budget.",
+    );
+    for k in 0..9 {
+        content += &line(480.0 - 29.1 * k as f32, "Arzamas");
+    }
+    let found = blocks(&content);
+    assert_eq!(found.len(), 2 + 9, "{found:?}");
+    assert_eq!(
+        found[1],
+        format!("{full} {full} and most of the money came from the federal budget.")
+    );
+}
+
+#[test]
 fn a_label_leaves_fewer_chinese_characters_than_it_has_letters() {
     use celsus_core::pipeline::room;
     let doc = celsus_pdf::Document::load(page(
