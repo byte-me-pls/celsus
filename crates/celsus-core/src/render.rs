@@ -91,6 +91,9 @@ const MOST_PICTURE: i64 = 40_000_000;
 /// Text set smaller than it was is drawn with a pen around its letters, this wide for every point of size it
 /// lost. A typeface cut for small sizes is heavier by about as much.
 const PEN: f32 = 0.04;
+/// Text that lost no more of its size than this is drawn as it is: beside text of the same kind that kept its
+/// size, heavier letters stand out more than smaller ones.
+const MUCH_SMALLER: f32 = 0.17;
 
 /// The pen that makes a regular face read as bold, as a part of the size of the text.
 const FAUX_BOLD: f32 = 0.035;
@@ -898,7 +901,7 @@ impl<'d> BookWriter<'d> {
             // little heavier and a little darker, the more so the smaller they got, so that they read as well as
             // they did.
             let lost = (b.style.font_size - size).max(0.0);
-            let pen = if lost > b.style.font_size * 0.02 {
+            let pen = if lost > b.style.font_size * MUCH_SMALLER {
                 PEN * lost
             } else {
                 0.0

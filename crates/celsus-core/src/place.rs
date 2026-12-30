@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use crate::fit::{self, Indent, Measure};
-use crate::layout::{Align, BlockId, PageLayout, Rect, TextBlock};
+use crate::layout::{Align, BlockId, PageLayout, Rect, TextBlock, TextStyle};
 
 /// Translations may shrink to this fraction of the original size,
 pub const MIN_SCALE: f32 = 0.7;
@@ -931,6 +931,25 @@ fn build(
         anchored |= fixed
             .iter()
             .any(|f| block_of.get(&f.id).copied() == ride && same_row(f, b));
+        // So is a mark drawn before its first line or after it: the dot of a list, a box to tick. It is not
+        // text and stays where it is, and the line stays with it.
+        let first = &b.lines[0];
+        let marks = |o: &Rect| {
+            let middle = (o.y0 + o.y1) / 2.0;
+            let gap = (r.x0 - o.x1).max(o.x0 - r.x1);
+            o.width() > 0.5
+                && o.height() > 0.5
+                && o.width() <= size0 * 1.6
+                && o.height() <= size0 * 1.3
+                && middle > first.baseline - size0 * 0.95
+                && middle < first.baseline + size0 * 0.3
+                && gap > -0.5
+                && gap < size0 * 3.0
+        };
+        anchored |= obstacles
+            .iter()
+            .chain(bodies.iter().map(|body| &body.rect))
+            .any(marks);
         // A block that has to stay in its place does not go lower than its original did. It may still take the
         // empty room beside it, as any heading may.
         if state.restrict[i] >= 2 || it.confined || it.boxed {
@@ -1194,13 +1213,9 @@ fn build(
             }
         })
         .collect();
-    for i in ids {
-        if i < n {
-            let fixed = fixed_shape(&items[i], nodes[i].as_ref().unwrap(), state.small[i]);
-            nodes[i].as_mut().unwrap().fixed = fixed;
-        }
-        nodes[i].as_mut().unwrap().follows = follows[i];
+    for &i in &ids {
         let nd = nodes[i].as_mut().unwrap();
+        nd.follows = follows[i];
         nd.above = std::mem::take(&mut above[i]);
         nd.row = row[i];
         if nd.above.is_empty() && nd.ceiling == f32::MIN {
@@ -1208,6 +1223,17 @@ fn build(
         }
         // Never into the margin over the text of the page.
         nd.ceiling = nd.ceiling.max(text_top).min(nd.r.y0);
+    }
+    // A line that still fits its place keeps it. A line of the running text is not made smaller for that: it
+    // goes onto two lines as a paragraph would, and the text under it makes room.
+    let lines = in_the_text(&nodes, items);
+    for i in ids.into_iter().filter(|&i| i < n) {
+        let nd = nodes[i].as_mut().unwrap();
+        // Such a line ends where the paragraphs end, not at whatever stands beside them.
+        if let Some(right) = lines[i] {
+            nd.right = nd.right.min(right.max(nd.r.x1));
+        }
+        nd.fixed = fixed_shape(&items[i], nd, state.small[i], lines[i].is_some());
     }
     Frame {
         nodes,
@@ -1347,7 +1373,7 @@ fn floor_at(size0: f32, scale: f32) -> f32 {
 
 /// A single line that still fits on one line, or entries that still fit on one line each: they keep the
 /// baselines of the original and so need no room of their own.
-fn fixed_shape(item: &Item, node: &Node, last_resort: bool) -> Option<Shape> {
+fn fixed_shape(item: &Item, node: &Node, last_resort: bool, in_text: bool) -> Option<Shape> {
     let m = item.measure;
     let width = node.width();
     let shape = |lines: Vec<(String, f32, f32)>, squeeze: f32, size: f32| Shape {
@@ -1363,7 +1389,8 @@ fn fixed_shape(item: &Item, node: &Node, last_resort: bool) -> Option<Shape> {
     match node.kind {
         Kind::Single => {
             let text = one_line(item.text);
-            let tries = if item.companion {
+            // A companion keeps its size, and so does a line of the running text.
+            let tries = if item.companion || (in_text && !last_resort) {
                 &ONE_LINE[..4]
             } else {
                 ONE_LINE
@@ -1778,18 +1805,106 @@ fn attempt(
     }
 }
 
+/// Whether two blocks are set in one type: of one size and one style.
+fn alike(p: &Node, s: &TextStyle, q: &Node, t: &TextStyle) -> bool {
+    (p.size0 - q.size0).abs() < 0.25 && s.bold == t.bold && s.italic == t.italic
+}
+
+/// The single lines that read as part of the running text: a paragraph of one line among paragraphs, the item
+/// of a list that takes one line where others take two. Such a line stands alone on its baseline, right over
+/// or under a paragraph in the same type that begins or ends where it does, or over or under another such
+/// line. For each such line, how far to the right the paragraphs it stands among may reach.
+fn in_the_text(nodes: &[Option<Node>], items: &[Item]) -> Vec<Option<f32>> {
+    let n = items.len();
+    let mut in_row = std::collections::HashMap::new();
+    for (i, nd) in nodes.iter().enumerate().take(n) {
+        if let Some(nd) = nd.as_ref().filter(|_| !items[i].companion) {
+            *in_row.entry(nd.row).or_insert(0usize) += 1;
+        }
+    }
+    let alone = |i: usize| {
+        nodes[i].as_ref().is_some_and(|nd| {
+            nd.kind == Kind::Single && !items[i].companion && in_row[&nd.row] == 1
+        })
+    };
+    // The pairs of blocks that stand right under one another in the same type, on one edge.
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (j, nd) in nodes.iter().enumerate().take(n) {
+        let Some(nd) = nd else { continue };
+        for &(i, gap) in nd.above.iter().filter(|(i, _)| *i < n) {
+            let over = nodes[i].as_ref().unwrap();
+            let edge = (nd.r.x0 - over.r.x0).abs() < 1.5 || (nd.r.x1 - over.r.x1).abs() < 1.5;
+            if edge
+                && gap <= nd.size0 * 1.5
+                && alike(nd, &items[j].block.style, over, &items[i].block.style)
+            {
+                pairs.push((i, j));
+            }
+        }
+    }
+    let mut part: Vec<Option<f32>> = (0..n)
+        .map(|i| {
+            nodes[i]
+                .as_ref()
+                .filter(|nd| nd.kind == Kind::Running)
+                .map(|nd| nd.right)
+        })
+        .collect();
+    loop {
+        let mut grew = false;
+        for &(a, b) in &pairs {
+            for (x, y) in [(a, b), (b, a)] {
+                if part[x].is_some() && part[y].is_none() && alone(y) {
+                    part[y] = part[x];
+                    grew = true;
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    (0..n).map(|i| part[i].filter(|_| alone(i))).collect()
+}
+
+/// The first rung of the ladder that sets text no larger than `scale` of its size.
+fn rung_for(scale: f32) -> usize {
+    LADDER
+        .iter()
+        .position(|s| s.scale <= scale + 0.005)
+        .unwrap_or(LADDER.len() - 1)
+}
+
 /// Bring the paragraphs of one size to the same rung, so a page does not mix sizes that were one size. A few
-/// paragraphs that had to go far down the ladder do not drag the others along. Returns whether anything changed.
+/// paragraphs that had to go far down the ladder do not drag the others along. The single lines among them
+/// count as paragraphs: one that had to become smaller takes the paragraphs with it. Returns whether anything
+/// changed.
 fn even_out(nodes: &[Option<Node>], items: &[Item], level: &mut [usize]) -> bool {
     // The rung where sizes fall under 85%.
     let far = LADDER
         .iter()
         .position(|s| s.scale < 0.85)
         .unwrap_or(LADDER.len());
+    let lines: Vec<bool> = in_the_text(nodes, items)
+        .iter()
+        .map(Option::is_some)
+        .collect();
+    // The rung each member stands on; a line that keeps its place stands on the rung of its size and is not
+    // moved from here.
+    let rung = |level: &[usize], i: usize| match nodes[i].as_ref().and_then(|nd| nd.fixed.as_ref())
+    {
+        Some(shape) => rung_for(shape.size / nodes[i].as_ref().unwrap().size0),
+        None => level[i],
+    };
     let mut classes: std::collections::BTreeMap<(u32, bool, bool), Vec<usize>> = Default::default();
     for (i, nd) in nodes.iter().enumerate() {
         let Some(nd) = nd else { continue };
-        if nd.kind == Kind::Running && nd.fixed.is_none() {
+        let member = match nd.kind {
+            Kind::Running => nd.fixed.is_none(),
+            Kind::Single => lines.get(i).copied().unwrap_or(false),
+            Kind::Entries | Kind::Body => false,
+        };
+        if member {
             let s = &items[i].block.style;
             classes
                 .entry(((nd.size0 * 4.0).round() as u32, s.bold, s.italic))
@@ -1803,17 +1918,18 @@ fn even_out(nodes: &[Option<Node>], items: &[Item], level: &mut [usize]) -> bool
         let total: usize = members.iter().map(|&i| weight(i)).sum();
         let deep: usize = members
             .iter()
-            .filter(|&&i| level[i] >= far)
+            .filter(|&&i| rung(level, i) >= far)
             .map(|&i| weight(i))
             .sum();
         let target = members
             .iter()
-            .map(|&i| level[i])
+            .map(|&i| rung(level, i))
             .filter(|&l| l < far || deep * 4 >= total)
             .max()
             .unwrap_or(0);
         for &i in members {
-            if level[i] < target {
+            let free = nodes[i].as_ref().is_some_and(|nd| nd.fixed.is_none());
+            if free && level[i] < target {
                 level[i] = target;
                 changed = true;
             }
@@ -1822,21 +1938,35 @@ fn even_out(nodes: &[Option<Node>], items: &[Item], level: &mut [usize]) -> bool
     changed
 }
 
-/// One line each, of one size and standing one under the other on one edge: the cells of a column of a table,
-/// a column of labels. Each found its own size, the longer translations a smaller one; they are all set in the
-/// smallest, so the column keeps one size. As with paragraphs, a few that had to become much smaller do not drag
-/// the others down. Smaller text on the same baseline takes no more room, so nothing else has to change.
+/// A cell set smaller than this, against its size, is far smaller than the others of its table.
+const FAR_SMALLER: f32 = 0.895;
+
+/// Lines that keep their place, of one size and style, that belong together: the cells of a table, which stand
+/// one under the other on one edge or beside one another on one baseline; a column of labels. Each found its
+/// own size, the longer translations a smaller one; they are all set in the smallest, so that what was one
+/// size stays one size. A few that had to become much smaller do not drag the others down. Smaller text on
+/// the same baseline takes no more room, so nothing else has to change. The single lines among the paragraphs
+/// of a text go by those paragraphs.
 fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Shape>]) {
+    let lines: Vec<bool> = in_the_text(nodes, items)
+        .iter()
+        .map(Option::is_some)
+        .collect();
+    let scale = |shapes: &[Option<Shape>], i: usize| {
+        shapes[i].as_ref().unwrap().size / nodes[i].as_ref().unwrap().size0
+    };
     let cells: Vec<usize> = (0..items.len())
         .filter(|&i| {
             let Some(nd) = &nodes[i] else { return false };
-            let single = shapes[i]
-                .as_ref()
-                .is_some_and(|s| s.own && s.lines.len() == 1);
-            nd.kind == Kind::Single && !items[i].companion && single
+            let kept = shapes[i].as_ref().is_some_and(|s| s.own);
+            matches!(nd.kind, Kind::Single | Kind::Entries)
+                && !items[i].companion
+                && !lines[i]
+                && kept
         })
         .collect();
-    // One column: of one size and style, and on one edge (left, right or middle) with another of the column.
+    // One table or column: of one size and style, and on one edge (left, right or middle) or one baseline with
+    // another of it.
     let mut root: Vec<usize> = (0..cells.len()).collect();
     fn find(root: &mut [usize], k: usize) -> usize {
         let mut k = k;
@@ -1850,13 +1980,14 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         for b in a + 1..cells.len() {
             let (i, j) = (cells[a], cells[b]);
             let (p, q) = (nodes[i].as_ref().unwrap(), nodes[j].as_ref().unwrap());
-            let (s, t) = (&items[i].block.style, &items[j].block.style);
-            let alike =
-                (p.size0 - q.size0).abs() < 0.25 && s.bold == t.bold && s.italic == t.italic;
             let edge = (p.r.x0 - q.r.x0).abs() < 1.5
                 || (p.r.x1 - q.r.x1).abs() < 1.5
                 || ((p.r.x0 + p.r.x1) - (q.r.x0 + q.r.x1)).abs() < 3.0;
-            if alike && edge {
+            // Under one another with no more than a row's height between them: what shares a margin with a
+            // table further down the page is not of that table.
+            let apart = (q.r.y0 - p.r.y1).max(p.r.y0 - q.r.y1);
+            let joined = (edge && apart <= p.size0 * 3.0) || p.row == q.row;
+            if joined && alike(p, &items[i].block.style, q, &items[j].block.style) {
                 let (ra, rb) = (find(&mut root, a), find(&mut root, b));
                 root[ra] = rb;
             }
@@ -1868,12 +1999,16 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         classes.entry(r).or_default().push(cell);
     }
     for members in classes.values().filter(|m| m.len() >= 3) {
-        let scale = |i: usize| shapes[i].as_ref().unwrap().size / nodes[i].as_ref().unwrap().size0;
-        let deep = members.iter().filter(|&&i| scale(i) < 0.85).count();
+        // What stands beside these in a table and is not translated, its figures, keeps its size: a little
+        // smaller than that does not show, much smaller does.
+        let deep = members
+            .iter()
+            .filter(|&&i| scale(shapes, i) < FAR_SMALLER)
+            .count();
         let target = members
             .iter()
-            .map(|&i| scale(i))
-            .filter(|&s| s >= 0.85 || deep * 4 >= members.len())
+            .map(|&i| scale(shapes, i))
+            .filter(|&s| s >= FAR_SMALLER || deep * 4 >= members.len())
             .fold(f32::INFINITY, f32::min);
         if !target.is_finite() {
             continue;
@@ -1884,6 +2019,36 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
             if shape.size > size0 * target + 0.01 {
                 shape.size = size0 * target;
             }
+        }
+    }
+    // A line among paragraphs is no larger than the paragraphs came out: those of its type that did not have
+    // to go far down.
+    let mut text: std::collections::BTreeMap<(u32, bool, bool), f32> = Default::default();
+    for (i, nd) in nodes.iter().enumerate().take(items.len()) {
+        let Some(nd) = nd.as_ref().filter(|nd| nd.kind == Kind::Running) else {
+            continue;
+        };
+        let s = &items[i].block.style;
+        let now = scale(shapes, i);
+        if now >= 0.85 {
+            let least = text
+                .entry(((nd.size0 * 4.0).round() as u32, s.bold, s.italic))
+                .or_insert(1.0);
+            *least = least.min(now);
+        }
+    }
+    for i in (0..items.len()).filter(|&i| lines[i]) {
+        if !shapes[i].as_ref().is_some_and(|s| s.own) {
+            continue;
+        }
+        let nd = nodes[i].as_ref().unwrap();
+        let s = &items[i].block.style;
+        let Some(&least) = text.get(&((nd.size0 * 4.0).round() as u32, s.bold, s.italic)) else {
+            continue;
+        };
+        let shape = shapes[i].as_mut().unwrap();
+        if shape.size > nd.size0 * least + 0.01 {
+            shape.size = nd.size0 * least;
         }
     }
 }
@@ -2168,6 +2333,116 @@ mod tests {
         assert_eq!(a.lines.len(), 4);
         assert!(b.shift > 11.0, "the second paragraph moved a line down");
         assert!(b.lines[0].baseline - a.size * 0.7 > bottom(a));
+    }
+
+    #[test]
+    fn an_item_of_one_line_is_as_large_as_the_item_of_two_under_it() {
+        // Two items of a list, then something that stays. The second came out longer and had to become
+        // smaller; the first would fit as it is.
+        let layout = page(vec![
+            block("a", 100.0, 300.0, 88.0, 1, false),
+            block("b", 100.0, 300.0, 100.0, 2, false),
+            block("code", 100.0, 300.0, 126.0, 2, true),
+        ]);
+        let out = solve_page(&layout, &[("a", words(0.5)), ("b", words(2.3))]);
+        let (a, b) = (out[0].as_ref().unwrap(), out[1].as_ref().unwrap());
+        assert!(b.size < 10.0 && b.size >= 8.5, "{}", b.size);
+        assert_eq!(a.size, b.size);
+        assert_eq!(a.shift, 0.0);
+    }
+
+    #[test]
+    fn a_paragraph_of_one_line_goes_onto_two_rather_than_become_smaller() {
+        let layout = page(vec![
+            block("a", 100.0, 300.0, 88.0, 1, false),
+            block("b", 100.0, 300.0, 100.0, 3, false),
+        ]);
+        let out = solve_page(&layout, &[("a", words(1.3)), ("b", words(2.5))]);
+        let (a, b) = (out[0].as_ref().unwrap(), out[1].as_ref().unwrap());
+        assert_eq!((a.size, a.lines.len()), (10.0, 2));
+        assert_eq!(b.size, 10.0);
+        assert!(b.shift > 11.0, "the paragraph under it moved a line down");
+    }
+
+    #[test]
+    fn an_item_stays_beside_the_dot_drawn_before_it() {
+        let layout = page(vec![
+            block("a", 100.0, 300.0, 100.0, 2, false),
+            block("b", 100.0, 300.0, 126.0, 2, false),
+        ]);
+        let dot = |y: f32| Rect {
+            x0: 88.0,
+            y0: y + 3.0,
+            x1: 92.0,
+            y1: y + 7.0,
+        };
+        let items: Vec<(&str, String)> = vec![("a", words(2.4)), ("b", words(1.5))];
+        let solve_with = |marks: &[Rect]| {
+            let items: Vec<Item> = items
+                .iter()
+                .map(|(id, text)| Item {
+                    block: layout.blocks.iter().find(|b| b.id.0 == *id).unwrap(),
+                    text,
+                    measure: &Mono,
+                    companion: false,
+                    initial: None,
+                    confined: false,
+                    boxed: false,
+                })
+                .collect();
+            solve(&layout, marks, &items, false)
+        };
+        // With nothing drawn beside them the first item takes a third line and the second goes down.
+        let free = solve_with(&[]);
+        assert!(free[1].as_ref().unwrap().shift > 11.0);
+        // The dots stay, and so does the second item: the first is set smaller instead.
+        let out = solve_with(&[dot(100.0), dot(126.0)]);
+        let (a, b) = (out[0].as_ref().unwrap(), out[1].as_ref().unwrap());
+        assert_eq!(b.shift, 0.0);
+        assert!(
+            a.size < 10.0 && a.lines.len() == 2,
+            "{} {}",
+            a.size,
+            a.lines.len()
+        );
+        assert_eq!(a.size, b.size);
+    }
+
+    #[test]
+    fn a_cell_that_had_to_become_smaller_takes_its_table_with_it() {
+        let cell = |id: &str, column: usize, row: usize| {
+            let x = 100.0 + 100.0 * column as f32;
+            block(id, x, x + 80.0, 100.0 + 20.0 * row as f32, 1, false)
+        };
+        let layout = page(vec![
+            cell("a1", 0, 0),
+            cell("b1", 1, 0),
+            cell("a2", 0, 1),
+            cell("b2", 1, 1),
+            cell("a3", 0, 2),
+            cell("b3", 1, 2),
+            block("far", 100.0, 180.0, 20.0, 1, false),
+        ]);
+        let short = || "word word".to_string();
+        let out = solve_page(
+            &layout,
+            &[
+                ("a1", short()),
+                ("b1", short()),
+                ("a2", "a longer label of 23 ch".to_string()),
+                ("b2", short()),
+                ("a3", short()),
+                ("b3", short()),
+                ("far", short()),
+            ],
+        );
+        let sizes: Vec<f32> = out.iter().map(|p| p.as_ref().unwrap().size).collect();
+        assert!(sizes[2] < 10.0 && sizes[2] >= 8.9, "{sizes:?}");
+        assert!(sizes[..6].iter().all(|&s| s == sizes[2]), "{sizes:?}");
+        assert_eq!(
+            sizes[6], 10.0,
+            "what shares its margin further up is not of the table"
+        );
     }
 
     #[test]

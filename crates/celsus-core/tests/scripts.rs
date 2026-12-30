@@ -641,38 +641,46 @@ fn a_figure_moves_down_for_a_longer_translation() {
     assert!(now.rect.y1 < figure_top(&read), "{:?}", now.rect);
 }
 
-/// With no room under the figure it stays, and the text gets smaller instead: darker and with heavier strokes,
-/// to read as well as it did.
+/// Smaller letters have thinner strokes, and text that became much smaller is drawn a little heavier to read
+/// as well as it did. Text that lost little of its size is drawn as it is: heavier letters would stand out from
+/// the text around it that kept its size.
 #[test]
-fn text_that_gets_smaller_is_drawn_heavier() {
+fn only_text_that_gets_much_smaller_is_drawn_heavier() {
     let tr: Language = "tr".parse().unwrap();
-    let longer = &TWICE_AS_LONG[..TWICE_AS_LONG.find("onlara").unwrap()];
     let Some(fonts) = fonts_for(&tr, TWICE_AS_LONG) else {
         return;
     };
-    let doc = celsus_pdf::Document::load(paragraph_over_a_figure(60, &fonts, &tr)).unwrap();
-    let pages = doc.pages().unwrap();
-    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
-    let block = &extracted.layout.blocks[0];
-    let size = block.style.font_size;
-    let translations = BTreeMap::from([(block.id.clone(), longer.trim().to_string())]);
-    let mut writer = BookWriter::new(&doc, &fonts);
-    let report = writer
-        .translate_page(&pages[0], &extracted, &translations, &tr)
-        .unwrap();
-    assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
-
-    let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
-    let back_pages = back.pages().unwrap();
-    let read = extract_page(&back, &back_pages[0], 1).unwrap();
-    assert!(read.layout.blocks[0].style.font_size < size - 0.3);
-    let content =
-        String::from_utf8_lossy(&read.content.data[&celsus_pdf::interp::Source::Page]).into_owned();
-    assert!(!content.contains("W n\n1 0 0 1 0 -"), "nothing moved");
-    assert!(
-        content.contains(" RG ") && content.contains("2 Tr"),
-        "{content}"
-    );
+    // How much of its size the paragraph kept with this translation, and whether a pen was used.
+    let written = |text: &str| {
+        let doc = celsus_pdf::Document::load(paragraph_over_a_figure(60, &fonts, &tr)).unwrap();
+        let pages = doc.pages().unwrap();
+        let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+        let block = &extracted.layout.blocks[0];
+        let size = block.style.font_size;
+        let translations = BTreeMap::from([(block.id.clone(), text.trim().to_string())]);
+        let mut writer = BookWriter::new(&doc, &fonts);
+        let report = writer
+            .translate_page(&pages[0], &extracted, &translations, &tr)
+            .unwrap();
+        assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
+        let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+        let back_pages = back.pages().unwrap();
+        let read = extract_page(&back, &back_pages[0], 1).unwrap();
+        let content =
+            String::from_utf8_lossy(&read.content.data[&celsus_pdf::interp::Source::Page])
+                .into_owned();
+        assert!(!content.contains("W n\n1 0 0 1 0 -"), "nothing moved");
+        (
+            read.layout.blocks[0].style.font_size / size,
+            content.contains("2 Tr"),
+        )
+    };
+    let (kept, pen) = written(&TWICE_AS_LONG[..TWICE_AS_LONG.find("onlara").unwrap()]);
+    assert!(kept < 0.98 && kept > 0.85, "{kept}");
+    assert!(!pen, "a pen for text at {kept} of its size");
+    let (kept, pen) = written(&format!("{TWICE_AS_LONG} {}", &TWICE_AS_LONG[..160]));
+    assert!(kept < 0.8, "{kept}");
+    assert!(pen, "no pen for text at {kept} of its size");
 }
 
 /// The text laid on a scanned page says what the picture shows. It is read as the page's text and known to be
