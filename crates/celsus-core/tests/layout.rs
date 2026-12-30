@@ -1006,6 +1006,15 @@ fn a_cluster_reads_as_its_actual_text_not_as_its_glyphs() {
     assert_eq!(blocks(content), vec!["kind".to_string()]);
 }
 
+/// A program that sets pages leaves signs of its own in what a glyph is said to read: where to indent to,
+/// a tab. They are no letters, and nothing is written for them.
+#[test]
+fn a_sign_a_program_left_for_itself_is_no_text() {
+    let content = "BT /F1 12 Tf 72 700 Td (*) Tj 8 0 Td /Span << /ActualText <FEFF0007> >> BDC ( ) Tj EMC \
+                   8 0 Td (Given) Tj 34 0 Td /Span << /ActualText <FEFF0009> >> BDC ( ) Tj EMC 8 0 Td (name) Tj ET";
+    assert_eq!(blocks(content), vec!["* Given name".to_string()]);
+}
+
 #[test]
 fn a_line_of_hebrew_is_read_from_right_to_left_with_its_number_as_written() {
     // "שלום 2026" drawn from left to right as it shows: the number first, then the word from its last letter.

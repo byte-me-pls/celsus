@@ -710,7 +710,7 @@ fn empty_glyph_width(font: &[u8]) -> Option<f32> {
 }
 
 /// Drop control characters and private-use code points that carry no text.
-fn clean(text: String) -> String {
+pub(crate) fn clean(text: String) -> String {
     if text
         .chars()
         .all(|c| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c))

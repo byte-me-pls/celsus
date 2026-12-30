@@ -764,7 +764,13 @@ impl Interpreter<'_> {
                         .and_then(Object::as_dict)
                         .and_then(|d| get(d, "ActualText"))
                         .and_then(Object::as_str_bytes)
-                        .map(crate::object::decode_text);
+                        .map(crate::object::decode_text)
+                        // What a program put there for itself, a sign to indent to, is no text; a tab
+                        // is a space.
+                        .map(|text| {
+                            let spaced = text.replace(['\t', '\n', '\r'], " ");
+                            crate::font::clean(spaced)
+                        });
                     self.marked
                         .push(actual.map(|text| (text, self.out.runs.len())));
                 }
@@ -925,7 +931,6 @@ impl Interpreter<'_> {
                     .map(|&(x, y)| apply(&gs.ctm, x, y))
                     .collect();
                 let bounds = bounds_of(&corners);
-                self.out.images.push(bounds);
                 if let Some(id) = entry.as_ref() {
                     self.out.pictures.push((id, gs.ctm));
                 }
@@ -939,8 +944,13 @@ impl Interpreter<'_> {
                         Some(Object::Bool(true))
                     );
                 // A scan covers what is under it. A picture in black and white that is partly let through,
-                // a mark across the page, is laid over a page that has its own text.
-                if one_bit && get(&stream.dict, "SMask").is_none() {
+                // a mark across the page, is laid over a page that has its own text: it is no scan of the
+                // page, and no picture that the text stands in or beside.
+                if one_bit && get(&stream.dict, "SMask").is_some() {
+                    return;
+                }
+                self.out.images.push(bounds);
+                if one_bit {
                     self.out.bitonal.push(bounds);
                 }
             }
@@ -1111,10 +1121,12 @@ impl Interpreter<'_> {
         // How far the up direction leans off the perpendicular of the baseline: an oblique is 10 to 20 degrees.
         let lean = (m[0] * m[2] + m[1] * m[3]) / (m[0] * m[3] - m[1] * m[2]).abs().max(1e-9);
         let slanted = (0.12..=0.5).contains(&lean);
-        let color = if matches!(gs.render_mode, 1 | 5) {
-            gs.stroke
-        } else {
-            gs.fill
+        // Text that is not shown has no colour: the layer laid on a scan for searching is often set in
+        // white, and what is written in its place is ink.
+        let color = match gs.render_mode {
+            1 | 5 => gs.stroke,
+            3 => [0, 0, 0],
+            _ => gs.fill,
         };
         self.out.runs.push(TextRun {
             clip: gs.clip,

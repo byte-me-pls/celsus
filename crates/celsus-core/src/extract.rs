@@ -2729,13 +2729,7 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
     TextStyle {
         font_name: (!f.name.is_empty()).then(|| f.name.clone()),
         font_size: size,
-        // Text that is not shown has no colour to go by: the layer laid on a scan for searching is often
-        // set in white. What is written in its place is ink.
-        color: if r.render_mode == 3 {
-            0
-        } else {
-            (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2])
-        },
+        color: (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]),
         bold: f.bold,
         italic: f.italic || r.slanted,
         serif: f.serif,

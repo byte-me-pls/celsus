@@ -582,8 +582,13 @@ fn text_on_a_picture(bits: u8) -> Vec<u8> {
 /// A page with a line of text set over a picture: `picture` is what its object holds after the type, from
 /// the width on, and `how` what is set before the text is shown (a colour, a way of drawing it).
 fn text_on(picture: &str, how: &str) -> Vec<u8> {
+    text_on_part(picture, how, 400)
+}
+
+/// The same with the picture `wide` points wide from the left end of the line.
+fn text_on_part(picture: &str, how: &str, wide: u32) -> Vec<u8> {
     let content = format!(
-        "q 400 0 0 30 72 690 cm /Im0 Do Q\nBT {how} /F1 14 Tf 72 700 Td (The words of a scanned page) Tj ET"
+        "q {wide} 0 0 30 72 690 cm /Im0 Do Q\nBT {how} /F1 14 Tf 72 700 Td (The words of a scanned page) Tj ET"
     );
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
@@ -827,11 +832,14 @@ fn the_hidden_text_of_a_scan_is_not_read_as_white() {
 #[test]
 fn a_mark_laid_across_the_page_is_not_a_scan() {
     let picture = "/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /SMask 6 0 R /Length 1 >>\nstream\n\u{0}";
-    let doc = celsus_pdf::Document::load(text_on(picture, "")).unwrap();
+    // The mark ends in the middle of the line, and the line is one line all the same.
+    let doc = celsus_pdf::Document::load(text_on_part(picture, "", 100)).unwrap();
     let pages = doc.pages().unwrap();
     let page = extract_page(&doc, &pages[0], 1).unwrap();
-    assert_eq!(page.layout.blocks.len(), 1);
+    let blocks: Vec<String> = page.layout.blocks.iter().map(|b| b.plain()).collect();
+    assert_eq!(blocks, ["The words of a scanned page"]);
     assert!(page.scans.is_empty());
+    assert!(page.content.images.is_empty());
 }
 
 /// A picture in the four inks of a press is not taken apart to take words out of it: read back, it would not
