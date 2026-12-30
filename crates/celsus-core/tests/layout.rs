@@ -233,6 +233,24 @@ fn a_raised_figure_does_not_break_a_double_spaced_paragraph() {
 }
 
 #[test]
+fn a_label_leaves_fewer_chinese_characters_than_it_has_letters() {
+    use celsus_core::pipeline::room;
+    let doc = celsus_pdf::Document::load(page(
+        "BT /F2 10 Tf 72 700 Td (Annual report of the board) Tj ET",
+    ))
+    .unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let label = &extracted.layout.blocks[0];
+    let (fr, zh): (Language, Language) = ("fr".parse().unwrap(), "zh".parse().unwrap());
+    // As many letters as it has and a little more, in a writing as wide as its own.
+    assert_eq!(room(label, &fr), Some(26 + 5 + 2));
+    // A Chinese character is as wide as two letters.
+    let chinese = room(label, &zh).unwrap();
+    assert!((12..=18).contains(&chinese), "{chinese}");
+}
+
+#[test]
 fn art_under_the_panel_of_a_text_does_not_cut_it() {
     let line = "BT /F1 10 Tf 0 g 72 700 Td (The words of this line run on over the art that lies below it) Tj ET";
     // The dark shape is hidden by the white panel drawn after it, and the line is read whole.

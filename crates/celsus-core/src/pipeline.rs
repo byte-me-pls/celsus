@@ -381,21 +381,48 @@ impl Session<'_> {
     }
 }
 
-/// The most characters a translation of `block` should have, for text that cannot take more room than its
-/// original: a line on its own (a cell, a label, a button) or lines kept apart (a list, a column of a table).
+/// The most characters a translation of `block` into `to` should have, for text that cannot take more room than
+/// its original: a line on its own (a cell, a label, a button) or lines kept apart (a list, a column of a table).
 /// Running text flows into more lines, and has no limit. A translation as long as the original fits where it
 /// stood; a little more is let in, for what the face and the size can still give.
-pub fn room(block: &crate::layout::TextBlock) -> Option<usize> {
+///
+/// Writings differ in how wide their characters are: four Chinese characters take the room of eight Latin
+/// letters. So the room is also counted by its width, in characters of the writing it is translated into: a
+/// Chinese label leaves more Latin letters than it has characters, and a Latin one fewer Chinese characters.
+pub fn room(block: &crate::layout::TextBlock, to: &Language) -> Option<usize> {
     if block.protected || (block.lines.len() >= 2 && !block.keeps_lines()) {
         return None;
     }
     let chars = block.plain().chars().filter(|c| !c.is_whitespace()).count();
     let all = block.plain().chars().count();
+    let ems =
+        block.lines.iter().map(|l| l.rect.width()).sum::<f32>() / block.style.font_size.max(1.0);
     // Too short to be held to a count: a word or two changes length as it must.
-    if chars < 8 || all > 160 {
+    if (chars < 8 && ems < 4.0) || all > 160 {
         return None;
     }
-    Some(all + all.div_ceil(6) + 2)
+    let each = crate::languages::info(to).map_or(0.5, |i| character_width(i.script));
+    let breaks = block.lines.len().saturating_sub(1);
+    let wide = (ems / each) as usize + breaks;
+    let most = if each >= 0.9 {
+        all.min(wide)
+    } else {
+        all.max(wide)
+    };
+    Some(most + most.div_ceil(6) + 2)
+}
+
+/// How wide a character of running text in `script` is on average, spaces counted, in parts of its size.
+fn character_width(script: crate::languages::Script) -> f32 {
+    use crate::languages::Script::*;
+    match script {
+        Hans | Hant | Jpan | Kore => 1.0,
+        Ethi => 0.8,
+        Deva | Beng | Guru | Gujr | Orya | Taml | Telu | Knda | Mlym | Sinh | Tibt => 0.6,
+        Thai | Laoo | Khmr | Mymr => 0.55,
+        Arab | Thaa => 0.45,
+        Latn | Cyrl | Grek | Armn | Geor | Hebr => 0.5,
+    }
 }
 
 /// The cache key of a block: the same text in the same target language is translated once, whoever translates
@@ -580,7 +607,7 @@ pub fn translate_document(
             .layout
             .blocks
             .iter()
-            .filter_map(|b| Some((b.id.clone(), room(b)?)))
+            .filter_map(|b| Some((b.id.clone(), room(b, &options.to)?)))
             .collect();
         if options.settled.contains(&n) {
             let was = std::mem::replace(&mut session.offline, true);

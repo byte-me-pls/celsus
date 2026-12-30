@@ -179,6 +179,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "written": translations.get(&b.id).map(|t| celsus_core::inline::without_tags(t)),
                         "size": b.style.font_size,
                         "chars": b.plain().chars().count(),
+                        "room": celsus_core::pipeline::room(b, &to),
+                        "source": b.source(),
                         "text": b.plain().chars().take(80).collect::<String>(),
                         "lines": b.lines.iter().map(|l| json!([l.rect.x0, l.rect.y0, l.rect.x1, l.rect.y1, l.text.chars().take(30).collect::<String>()])).collect::<Vec<_>>(),
                     })
