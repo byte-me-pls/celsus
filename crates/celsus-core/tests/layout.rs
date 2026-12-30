@@ -1006,6 +1006,34 @@ fn a_cluster_reads_as_its_actual_text_not_as_its_glyphs() {
     assert_eq!(blocks(content), vec!["kind".to_string()]);
 }
 
+/// A heading made bold without a bold font: the same words drawn again and again, each time a hair to the
+/// side. It is read once, and as bold. Words printed twice on the same spot are only printed twice.
+#[test]
+fn words_drawn_again_beside_themselves_are_bold() {
+    let bold = |step: &str| {
+        let content = format!(
+            "BT /F1 10.5 Tf 72 700 Td (6.4.1 Classification of Errors) Tj {step} Td \
+             (6.4.1 Classification of Errors) Tj ET\n\
+             BT /F1 10.5 Tf 72 670 Td (An error is put right in the book where it was made.) Tj ET\n"
+        );
+        let doc = celsus_pdf::Document::load(page(&content)).unwrap();
+        let pages = doc.pages().unwrap();
+        let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+        let found: Vec<(String, bool)> = extracted
+            .layout
+            .blocks
+            .iter()
+            .map(|b| (b.plain(), b.style.bold))
+            .collect();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].0, "6.4.1 Classification of Errors");
+        assert!(!found[1].1, "{found:?}");
+        found[0].1
+    };
+    assert!(bold("-0.315 0"));
+    assert!(!bold("0 0"));
+}
+
 /// The items of a list each begin with a bullet written at the head of the line. Set one under the other at
 /// the spacing of a paragraph they are items all the same, each a text of its own.
 #[test]

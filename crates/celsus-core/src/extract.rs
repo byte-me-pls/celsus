@@ -341,36 +341,44 @@ pub fn extract_page_in(
     // A word set in bold by drawing it twice, the second time a hair to the side, or text printed twice on
     // the same spot: the second copy is the same letter over the first. It is read once, and wiped with it.
     let mut twins: Vec<(GlyphRef, GlyphRef)> = Vec::new();
+    let mut heavy: HashSet<usize> = HashSet::new();
     {
         let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
         let mut keep: Vec<G> = Vec::with_capacity(glyphs.len());
         let cell = |v: f32| (v / 4.0).floor() as i32;
-        let twin_of =
-            |g: &G, keep: &[G], cells: &HashMap<(i32, i32), Vec<usize>>| -> Option<GlyphRef> {
-                let (cx, cy) = (cell(g.rect.x0), cell(g.baseline));
-                // Bold made by drawing twice moves the copy by a few hundredths of an em; the next of two equal
-                // letters stands a whole letter away.
-                let across = (g.rect.width() * 0.25).max(g.size * 0.04);
-                let up = g.size.max(1.0) * 0.15;
-                for dx in -1..=1 {
-                    for dy in -1..=1 {
-                        for &k in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
-                            let o = &keep[k];
-                            if o.text == g.text
-                                && (o.rect.x0 - g.rect.x0).abs() <= across
-                                && (o.baseline - g.baseline).abs() <= up
-                                && (o.size - g.size).abs() <= o.size * 0.1
-                            {
-                                return Some(o.at);
-                            }
+        let twin_of = |g: &G,
+                       keep: &[G],
+                       cells: &HashMap<(i32, i32), Vec<usize>>|
+         -> Option<(GlyphRef, bool)> {
+            let (cx, cy) = (cell(g.rect.x0), cell(g.baseline));
+            // Bold made by drawing twice moves the copy by a few hundredths of an em; the next of two equal
+            // letters stands a whole letter away.
+            let across = (g.rect.width() * 0.25).max(g.size * 0.04);
+            let up = g.size.max(1.0) * 0.15;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for &k in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                        let o = &keep[k];
+                        if o.text == g.text
+                            && (o.rect.x0 - g.rect.x0).abs() <= across
+                            && (o.baseline - g.baseline).abs() <= up
+                            && (o.size - g.size).abs() <= o.size * 0.1
+                        {
+                            // A copy a hair off the first makes the letter heavier; one on the same
+                            // spot is the same text printed again.
+                            let off = (o.rect.x0 - g.rect.x0)
+                                .abs()
+                                .max((o.baseline - g.baseline).abs());
+                            return Some((o.at, off > g.size * 0.005));
                         }
                     }
                 }
-                None
-            };
+            }
+            None
+        };
         // A letter of other text can fall on an equal letter by chance: a copy is a copy only if most of the
         // letters of its run are.
-        let mut candidates: Vec<(G, GlyphRef, bool)> = Vec::new();
+        let mut candidates: Vec<(G, GlyphRef, bool, bool)> = Vec::new();
         let mut letters: HashMap<usize, (usize, usize)> = HashMap::new();
         let all = glyphs.drain(..).map(|g| (g, false));
         for (g, clipped) in all.chain(clipped.into_iter().map(|g| (g, true))) {
@@ -380,9 +388,9 @@ pub fn extract_page_in(
             }
             let count = letters.entry(g.at.run).or_default();
             count.0 += 1;
-            if let Some(first) = twin_of(&g, &keep, &cells) {
+            if let Some((first, off)) = twin_of(&g, &keep, &cells) {
                 count.1 += 1;
-                candidates.push((g, first, clipped));
+                candidates.push((g, first, clipped, off));
                 continue;
             }
             // A clipped glyph is never read, only wiped with the letter it lies under.
@@ -395,16 +403,23 @@ pub fn extract_page_in(
                 .push(keep.len());
             keep.push(g);
         }
-        for (g, first, clipped) in candidates {
+        for (g, first, clipped, off) in candidates {
             let (all, copied) = letters[&g.at.run];
             if copied * 5 >= all * 4 {
                 twins.push((g.at, first));
+                // Bold made by drawing a word again beside itself is bold, whatever its font says.
+                if off && !clipped {
+                    heavy.insert(first.run);
+                }
             } else if !clipped {
                 keep.push(g);
             }
         }
         keep.sort_by_key(|g| g.at);
         glyphs = keep;
+    }
+    for run in heavy {
+        content.runs[run].heavy = true;
     }
 
     // The text layer of a scan gives its words the size of the boxes they were read in, and those differ from
@@ -1273,7 +1288,7 @@ pub fn extract_page_in(
                 .iter()
                 .map(|&g| &glyphs[g])
                 .filter(|g| !g.space)
-                .all(|g| content.runs[g.at.run].font.bold)
+                .all(|g| content.runs[g.at.run].font.bold || content.runs[g.at.run].heavy)
         })
         .collect();
     let mut groups: Vec<Vec<usize>> = groups
@@ -2617,7 +2632,7 @@ fn look(content: &PageContent, g: &G, base: &TextStyle) -> Look {
     let color =
         (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]);
     (
-        r.font.bold,
+        r.font.bold || r.heavy,
         r.font.italic || r.slanted,
         r.font.fixed_pitch,
         if far { color } else { base.color },
@@ -2746,7 +2761,7 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
         font_name: (!f.name.is_empty()).then(|| f.name.clone()),
         font_size: size,
         color: (u32::from(r.color[0]) << 16) | (u32::from(r.color[1]) << 8) | u32::from(r.color[2]),
-        bold: f.bold,
+        bold: f.bold || r.heavy,
         italic: f.italic || r.slanted,
         serif: f.serif,
         monospace: f.fixed_pitch,
@@ -2789,7 +2804,7 @@ fn dominant_style(
     for (&run, &count) in &votes {
         let r = &content.runs[run];
         let key = (
-            r.font.bold,
+            r.font.bold || r.heavy,
             r.font.italic || r.slanted,
             r.font.serif,
             r.font.fixed_pitch,

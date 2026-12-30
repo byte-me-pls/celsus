@@ -145,6 +145,7 @@ pub fn add_read_lines(content: &mut PageContent, lines: &[ScanLine]) {
             render_mode: 3,
             angle: 0.0,
             slanted: false,
+            heavy: false,
             ctm: IDENTITY,
             clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
             object: usize::MAX,
@@ -194,6 +195,9 @@ pub struct TextRun {
     pub angle: f32,
     /// Upright letters leaned over by the text matrix: an italic made without an italic font.
     pub slanted: bool,
+    /// Drawn again a hair to the side: a bold made without a bold font. Whoever reads the page finds the
+    /// copies and says so here.
+    pub heavy: bool,
     /// The transformation matrix in effect, to draw new text at the same depth in the content.
     pub ctm: Matrix,
     /// Bounding box of the clipping path in effect: anything drawn at this depth shows only inside it.
@@ -1143,6 +1147,7 @@ impl Interpreter<'_> {
             render_mode: gs.render_mode,
             angle,
             slanted,
+            heavy: false,
             ctm: gs.ctm,
             object: self.objects,
         });
