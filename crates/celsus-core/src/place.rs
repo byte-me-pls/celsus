@@ -2108,10 +2108,17 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         }
     }
     // A line among paragraphs is no larger than the paragraphs came out: those of its type that did not have
-    // to go far down. Nor are the items of a list set in from them, whatever their weight and however many
-    // lines they take: a list is not larger than the text it stands in. The cells of a table and the lines
+    // to go far down. Nor are a paragraph of one line on their edge, and the items of a list set in from them,
+    // whatever their weight and however many lines they take: a list is not larger than the text it stands
+    // in. The cells of a table and the lines
     // of a heading are not of that text, and keep the size they found.
     type Type = (u32, bool, bool);
+    let mut in_row = std::collections::HashMap::new();
+    for (i, nd) in nodes.iter().enumerate().take(items.len()) {
+        if let Some(nd) = nd.as_ref().filter(|_| !items[i].companion) {
+            *in_row.entry(nd.row).or_insert(0usize) += 1;
+        }
+    }
     let mut text: std::collections::BTreeMap<Type, f32> = Default::default();
     // By size alone: the smallest, how many lines there are, and the columns.
     type Body = (f32, usize, Vec<(f32, f32)>);
@@ -2139,7 +2146,18 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         let nd = nodes[i].as_ref().unwrap();
         let s = &items[i].block.style;
         let size = (nd.size0 * 4.0).round() as u32;
-        let least = if lines[i] {
+        // A paragraph of one line under a heading: alone on its line, on the edge of the paragraphs.
+        let paragraph = nd.kind == Kind::Single
+            && !items[i].companion
+            && nd.align == Align::Left
+            && in_row[&nd.row] == 1
+            && body.get(&size).is_some_and(|(_, n, columns)| {
+                *n >= 4
+                    && columns
+                        .iter()
+                        .any(|c| (nd.r.x0 - c.0).abs() <= 1.5 && nd.r.x1 <= c.1 + 1.5)
+            });
+        let least = if lines[i] || paragraph {
             text.get(&(size, s.bold, s.italic)).copied()
         } else {
             body.get(&size)
