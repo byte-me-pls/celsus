@@ -1948,8 +1948,12 @@ fn even_out(nodes: &[Option<Node>], items: &[Item], level: &mut [usize]) -> bool
             .max()
             .unwrap_or(0);
         for &i in members {
-            let free = nodes[i].as_ref().is_some_and(|nd| nd.fixed.is_none());
-            if free && level[i] < target {
+            let Some(nd) = nodes[i].as_ref().filter(|nd| nd.fixed.is_none()) else {
+                continue;
+            };
+            // No further down than its own ladder goes: the last rungs are only there for labels.
+            let target = target.min(ladder(nd).len() - 1);
+            if level[i] < target {
                 level[i] = target;
                 changed = true;
             }
@@ -2523,6 +2527,24 @@ mod tests {
                 assert!((at - edge).abs() < 0.5, "{rtl}: {at}");
             }
         }
+    }
+
+    #[test]
+    fn a_paragraph_goes_no_further_down_than_its_own_sizes() {
+        // Two paragraphs of one size that fill the page to its foot. The first, of two lines, has a
+        // translation many times too long and goes down the last resort sizes that only a few lines have;
+        // the second, of eight lines, is brought to the same size as far as its own sizes go.
+        let layout = page(vec![
+            block("a", 100.0, 300.0, 460.0, 2, false),
+            block("b", 100.0, 300.0, 490.0, 8, false),
+        ]);
+        let out = solve_page(&layout, &[("a", words(14.0)), ("b", words(9.5))]);
+        let sizes: Vec<f32> = out
+            .iter()
+            .map(|p| p.as_ref().map_or(0.0, |p| p.size))
+            .collect();
+        assert!(sizes[0] < 10.0 * MIN_SCALE, "{sizes:?}");
+        assert!((sizes[1] - smallest(10.0)).abs() < 0.01, "{sizes:?}");
     }
 
     #[test]
