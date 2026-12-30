@@ -194,10 +194,7 @@ impl Font {
                 .and_then(|d| doc.get_in(d, k))
                 .and_then(|v| v.as_f64())
         };
-        self.fixed_pitch = flags & 1 != 0
-            || ["courier", "mono", "consol", "menlo", "typewriter"]
-                .iter()
-                .any(|k| lower.contains(k));
+        self.fixed_pitch = flags & 1 != 0 || named_fixed(&lower);
         // "Roman" at the end of a name is the upright cut of a face, with serifs or without them
         // (HelveticaNeue-Roman): only elsewhere in a name does it tell of serifs.
         let family = lower
@@ -408,6 +405,7 @@ impl Font {
                 && program
                     .and_then(empty_glyph_width)
                     .is_some_and(|empty| even_pitch(&letters, Some(empty))));
+        self.settle_pitch(&letters);
         self.letters = letters;
     }
 
@@ -494,6 +492,7 @@ impl Font {
                     (text.as_str(), width.unwrap_or(self.default_width))
                 }));
                 self.fixed_pitch |= listed_widths && even_pitch(&letters, None);
+                self.settle_pitch(&letters);
                 self.letters = letters;
             }
         }
@@ -504,7 +503,19 @@ impl Font {
                 (text.as_str(), width.unwrap_or(self.default_width))
             }));
             self.fixed_pitch |= listed_widths && even_pitch(&letters, None);
+            self.settle_pitch(&letters);
             self.letters = letters;
+        }
+    }
+
+    /// A font can be flagged as fixed pitch and be nothing of the kind: where its letters plainly differ in
+    /// width and its name does not say otherwise, the widths are believed.
+    fn settle_pitch(&mut self, letters: &[(char, f32)]) {
+        if self.fixed_pitch
+            && uneven_pitch(letters)
+            && !named_fixed(&self.name.to_ascii_lowercase())
+        {
+            self.fixed_pitch = false;
         }
     }
 
@@ -691,6 +702,28 @@ fn even_pitch(letters: &[(char, f32)], empty: Option<f32>) -> bool {
     seen.len() >= FEW_LETTERS
 }
 
+/// Whether a good number of the letters of a font differ plainly in width, as an "i" and an "m" do in a
+/// face that is not fixed pitch.
+fn uneven_pitch(letters: &[(char, f32)]) -> bool {
+    let mut seen: Vec<char> = Vec::new();
+    let (mut narrow, mut wide) = (f32::MAX, 0.0f32);
+    for &(c, width) in letters {
+        narrow = narrow.min(width);
+        wide = wide.max(width);
+        if !seen.contains(&c) {
+            seen.push(c);
+        }
+    }
+    seen.len() >= FEW_LETTERS && wide > narrow * 1.5
+}
+
+/// A name that says the face is fixed pitch.
+fn named_fixed(lower: &str) -> bool {
+    ["courier", "mono", "consol", "menlo", "typewriter"]
+        .iter()
+        .any(|k| lower.contains(k))
+}
+
 /// The width, in ems, of the first glyph of a TrueType font: the one drawn where a shape is missing.
 fn empty_glyph_width(font: &[u8]) -> Option<f32> {
     let short = |at: usize| {
@@ -808,7 +841,28 @@ fn width_range(first: i64, last: i64) -> Option<std::ops::RangeInclusive<u32>> {
 
 #[cfg(test)]
 mod tex_tests {
-    use super::{empty_glyph_width, even_pitch, letter_widths, tex_style};
+    use super::{Font, empty_glyph_width, even_pitch, letter_widths, tex_style, uneven_pitch};
+
+    #[test]
+    fn letters_of_plainly_different_widths_overrule_the_flag() {
+        let text: Vec<(char, f32)> = ('a'..='z')
+            .map(|c| (c, if "ijl".contains(c) { 0.28 } else { 0.55 }))
+            .collect();
+        assert!(uneven_pitch(&text));
+        let mut font = Font::read_off_picture();
+        font.name = "YaleNew-Roman".into();
+        font.fixed_pitch = true;
+        font.settle_pitch(&text);
+        assert!(!font.fixed_pitch);
+        // A face named as fixed pitch stays so, and so does one whose letters are all of a width.
+        font.name = "Courier-Subset".into();
+        font.fixed_pitch = true;
+        font.settle_pitch(&text);
+        assert!(font.fixed_pitch);
+        let even: Vec<(char, f32)> = ('a'..='z').map(|c| (c, 0.6)).collect();
+        assert!(!uneven_pitch(&even));
+        assert!(!uneven_pitch(&text[..5]));
+    }
 
     #[test]
     fn letters_of_one_width_make_a_fixed_pitch() {
