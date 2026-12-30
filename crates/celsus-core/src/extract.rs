@@ -779,7 +779,7 @@ pub fn extract_page_in(
                 .iter()
                 .filter(|b| {
                     b.baseline > a.baseline + a.size * 0.3
-                        && b.baseline < a.baseline + a.size * 2.5
+                        && b.baseline < a.baseline + a.size * 2.8
                         && b.rect.x0 < a.rect.x1
                         && b.rect.x1 > a.rect.x0
                         && (a.size - b.size).abs() <= a.size * 0.15
@@ -1062,12 +1062,16 @@ pub fn extract_page_in(
                 (false, true) => (1.0, 2.2),
                 (false, false) => (0.4, 2.0),
             };
-            if !(overlap
-                && similar
-                && gap > -size * overlaps
-                && gap < size * 0.9
-                && leading < size * apart)
-            {
+            let close = gap < size * 0.9 && leading < size * apart;
+            // A typescript set with double spacing has its lines further apart than that all through: the
+            // usual distance on the page for lines of this size, between a long line and the one under it.
+            let double = !close
+                && gap < size * 1.7
+                && leading < size * 2.8
+                && usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.06)
+                && prev.rect.width() > size * 15.0
+                && (line.rect.x0 - prev.rect.x0).abs() < size * 3.0;
+            if !(overlap && similar && gap > -size * overlaps && (close || double)) {
                 return false;
             }
             let stands = on_page(line.rect);
@@ -1108,6 +1112,10 @@ pub fn extract_page_in(
                 })
             };
             let room = right - prev.rect.x1;
+            // Lines that far apart are one text only where the upper one is full: the next word had no room.
+            if double && room > first_word + size * 0.3 {
+                return false;
+            }
             let usual = usual_leading(prev.size);
             let wider = |by: f32| usual.is_some_and(|u| leading > u * by);
             // A short line whose room the next word would not have filled either: the end of an entry if the

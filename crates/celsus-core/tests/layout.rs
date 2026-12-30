@@ -175,6 +175,26 @@ fn a_raised_ending_five_sixths_the_size_belongs_to_its_line() {
 }
 
 #[test]
+fn a_paragraph_set_with_double_spacing_is_one_paragraph() {
+    // A typescript: lines of 12 points, 28 points apart, and under them a column of short entries as far apart.
+    let found = blocks(
+        "BT /F2 12 Tf 72 700 Td (The committee met four times during the year and heard the reports of all) Tj ET\n\
+         BT /F2 12 Tf 72 672 Td (its working groups, which had been asked to look into the state of the old) Tj ET\n\
+         BT /F2 12 Tf 72 644 Td (buildings and to say what it would cost to repair every one of them before) Tj ET\n\
+         BT /F2 12 Tf 72 616 Td (the winter.) Tj ET\n\
+         BT /F2 12 Tf 72 540 Td (Roof) Tj ET\n\
+         BT /F2 12 Tf 72 512 Td (Walls) Tj ET\n\
+         BT /F2 12 Tf 72 484 Td (Floor) Tj ET\n\
+         BT /F2 12 Tf 72 456 Td (Doors) Tj ET",
+    );
+    assert!(
+        found[0].starts_with("The committee") && found[0].ends_with("the winter."),
+        "{found:?}"
+    );
+    assert_eq!(found.len(), 5, "{found:?}");
+}
+
+#[test]
 fn art_under_the_panel_of_a_text_does_not_cut_it() {
     let line = "BT /F1 10 Tf 0 g 72 700 Td (The words of this line run on over the art that lies below it) Tj ET";
     // The dark shape is hidden by the white panel drawn after it, and the line is read whole.
