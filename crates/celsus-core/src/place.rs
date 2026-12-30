@@ -2146,16 +2146,19 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         let nd = nodes[i].as_ref().unwrap();
         let s = &items[i].block.style;
         let size = (nd.size0 * 4.0).round() as u32;
-        // A paragraph of one line under a heading: alone on its line, on the edge of the paragraphs.
+        // A paragraph of one line under a heading: alone on its line, on the edge of the paragraphs, and
+        // half their measure or more, which the cell of a table in their column is not.
         let paragraph = nd.kind == Kind::Single
             && !items[i].companion
             && nd.align == Align::Left
             && in_row[&nd.row] == 1
             && body.get(&size).is_some_and(|(_, n, columns)| {
                 *n >= 4
-                    && columns
-                        .iter()
-                        .any(|c| (nd.r.x0 - c.0).abs() <= 1.5 && nd.r.x1 <= c.1 + 1.5)
+                    && columns.iter().any(|c| {
+                        (nd.r.x0 - c.0).abs() <= 1.5
+                            && nd.r.x1 <= c.1 + 1.5
+                            && nd.r.width() >= (c.1 - c.0) * 0.5
+                    })
             });
         let least = if lines[i] || paragraph {
             text.get(&(size, s.bold, s.italic)).copied()
