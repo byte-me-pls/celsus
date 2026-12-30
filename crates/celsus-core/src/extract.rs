@@ -1063,12 +1063,20 @@ pub fn extract_page_in(
                 (false, false) => (0.4, 2.0),
             };
             let close = gap < size * 0.9 && leading < size * apart;
+            // How far the line above stands from the one above it, where the text has one.
+            let before = g
+                .len()
+                .checked_sub(2)
+                .map(|k| prev.baseline - lines[g[k]].baseline);
             // A typescript set with double spacing has its lines further apart than that all through: the
-            // usual distance on the page for lines of this size, between a long line and the one under it.
+            // usual distance on the page for lines of this size, or the distance to the lines around these
+            // two, between a long line and the one under it.
             let double = !close
                 && gap < size * 1.7
                 && leading < size * 2.8
-                && usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.06)
+                && (usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.06)
+                    || before.is_some_and(|b| (leading - b).abs() <= leading * 0.06)
+                    || next_leading[li].is_some_and(|n| (leading - n).abs() <= leading * 0.06))
                 && prev.rect.width() > size * 15.0
                 && (line.rect.x0 - prev.rect.x0).abs() < size * 3.0;
             if !(overlap && similar && gap > -size * overlaps && (close || double)) {
