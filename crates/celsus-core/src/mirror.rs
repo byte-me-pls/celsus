@@ -245,6 +245,7 @@ mod tests {
                 italic: false,
                 serif: true,
                 monospace: false,
+                shift: 0,
             },
             align: Align::Justify,
             protected: false,

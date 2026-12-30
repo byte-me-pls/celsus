@@ -15,7 +15,7 @@ const MARK: u32 = 0xF_0000;
 pub const MAX_STYLES: usize = 8;
 
 /// The names a tag may have, before its number.
-const NAMES: [&str; 6] = ["code", "bi", "b", "i", "c", "r"];
+const NAMES: [&str; 8] = ["code", "bi", "b", "i", "c", "r", "sub", "sup"];
 
 pub fn mark(style: usize) -> char {
     char::from_u32(MARK + style.min(MAX_STYLES) as u32).unwrap_or('\u{F0000}')
@@ -101,7 +101,9 @@ pub fn tidy(text: &str) -> String {
 pub fn names(base: &TextStyle, inline: &[TextStyle]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in inline {
-        let name = if s.monospace && !base.monospace {
+        let name = if s.shift != 0 {
+            if s.shift > 0 { "sup" } else { "sub" }
+        } else if s.monospace && !base.monospace {
             "code"
         } else if (s.bold, s.italic, s.monospace) == (base.bold, base.italic, base.monospace) {
             "c"
@@ -300,6 +302,7 @@ mod tests {
             italic,
             serif: true,
             monospace,
+            shift: 0,
         }
     }
 

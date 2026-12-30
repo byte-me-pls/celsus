@@ -174,6 +174,55 @@ fn a_raised_ending_five_sixths_the_size_belongs_to_its_line() {
     assert!(found[0].ends_with("of April for three years"), "{found:?}");
 }
 
+/// A line with an index Unicode has no small character for: what a browser prints for E<sub>d</sub>.
+const WITH_AN_INDEX: &str = "BT /F1 12 Tf 72 700 Td (Unit elastic: E) Tj ET\n\
+     BT /F1 10 Tf 145.4 697 Td (d) Tj ET\n\
+     BT /F1 12 Tf 151 700 Td ( is 1 and the revenue does not change) Tj ET";
+
+#[test]
+fn an_index_with_no_character_of_its_own_stays_with_its_symbol() {
+    let doc = celsus_pdf::Document::load(page(WITH_AN_INDEX)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 1, "{:?}", blocks(WITH_AN_INDEX));
+    assert_eq!(
+        found[0].source(),
+        "Unit elastic: E<sub>d</sub> is 1 and the revenue does not change"
+    );
+    assert_eq!(found[0].inline.len(), 1);
+    assert_eq!(found[0].inline[0].shift, -1);
+}
+
+#[test]
+fn an_index_is_written_lowered_after_the_symbol_in_the_translation() {
+    let lang: Language = "tr".parse().unwrap();
+    let Some(fonts) = system_fonts(&lang) else {
+        eprintln!("no fonts found, skipping");
+        return;
+    };
+    let doc = celsus_pdf::Document::load(page(WITH_AN_INDEX)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let id = extracted.layout.blocks[0].id.clone();
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let translation = "Birim esneklik: E<sub>d</sub> 1 olur ve gelir değişmez";
+    writer
+        .translate_page(
+            &pages[0],
+            &extracted,
+            &BTreeMap::from([(id, translation.to_owned())]),
+            &lang,
+        )
+        .unwrap();
+    let out = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let pages = out.pages().unwrap();
+    // Read again, the index is where it was said to be: lowered, smaller, right behind its symbol.
+    let written = extract_page(&out, &pages[0], 1).unwrap().layout.blocks;
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(written[0].source(), translation);
+}
+
 #[test]
 fn a_paragraph_set_with_double_spacing_is_one_paragraph() {
     // A typescript: lines of 12 points, 28 points apart, and under them a column of short entries as far apart.

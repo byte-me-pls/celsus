@@ -57,6 +57,10 @@ pub struct TextStyle {
     pub italic: bool,
     pub serif: bool,
     pub monospace: bool,
+    /// For words set apart inside a block: `1` when they stand raised and small after their word, as an
+    /// exponent or a footnote mark does, `-1` when lowered, as the index of a symbol. `0` for all other text.
+    #[serde(default)]
+    pub shift: i8,
 }
 
 /// How the lines of a block are aligned, detected from the original line positions.
@@ -318,6 +322,7 @@ mod tests {
                 italic: false,
                 serif: true,
                 monospace: false,
+                shift: 0,
             },
             align: Align::Left,
             protected: false,

@@ -525,6 +525,7 @@ mod tests {
                 italic: false,
                 serif: false,
                 monospace: false,
+                shift: 0,
             },
             align,
             protected: false,

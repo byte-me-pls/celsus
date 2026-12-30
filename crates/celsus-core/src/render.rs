@@ -1139,9 +1139,23 @@ impl<'d> BookWriter<'d> {
             let mut colour = own;
             for line in &placed.lines {
                 // Each stretch of the line in the fonts of its style.
+                // What stands raised or lowered is set smaller, as an index or an exponent is.
+                let shift_of = |style: usize| {
+                    style
+                        .checked_sub(1)
+                        .and_then(|k| b.inline.get(k))
+                        .map_or(0, |s| s.shift)
+                };
+                let size_of = |style: usize| {
+                    if shift_of(style) == 0 {
+                        size
+                    } else {
+                        size * SCRIPT_SIZE
+                    }
+                };
                 let shaped: Vec<_> = inline::pieces(&line.text)
                     .into_iter()
-                    .map(|(style, text)| (style, shaper.of(style).shape_line(text, size)))
+                    .map(|(style, text)| (style, shaper.of(style).shape_line(text, size_of(style))))
                     .collect();
                 let (px, py) = (cx0 + f64::from(line.x), cy1 - f64::from(line.baseline));
                 writeln!(draw, "1 0 0 1 {} {} Tm", real(px), real(py)).unwrap();
@@ -1176,6 +1190,14 @@ impl<'d> BookWriter<'d> {
                         .checked_sub(1)
                         .and_then(|k| b.inline.get(k))
                         .map_or(b.style.bold, |s| s.bold);
+                    let rise = match shift_of(*style) {
+                        0 => 0.0,
+                        1.. => size * SCRIPT_RISE,
+                        _ => -size * SCRIPT_DROP,
+                    };
+                    if rise != 0.0 && !piece.runs.is_empty() {
+                        writeln!(draw, "{} Ts", real(f64::from(rise))).unwrap();
+                    }
                     for run in &piece.runs {
                         self.font_ref(run.face);
                         used_faces.insert(run.face);
@@ -1202,7 +1224,17 @@ impl<'d> BookWriter<'d> {
                             }
                         }
                         let embedder = &mut self.embedders.get_mut(&run.face).unwrap().0;
-                        write_run(&mut draw, run, &face.font, embedder, size, per_space);
+                        write_run(
+                            &mut draw,
+                            run,
+                            &face.font,
+                            embedder,
+                            size_of(*style),
+                            per_space,
+                        );
+                    }
+                    if rise != 0.0 && !piece.runs.is_empty() {
+                        draw.push_str("0 Ts\n");
                     }
                 }
             }
@@ -2244,6 +2276,12 @@ fn insertion_point(content: &PageContent, glyphs: &[GlyphRef]) -> Option<(usize,
     // The matrix cannot change inside a text object, so the run's matrix still holds after its ET.
     Some((ops[et].end, last.ctm, last.clip))
 }
+
+/// The size of an index or an exponent against the text it stands in, how far up an exponent stands and how far
+/// down an index, as parts of the text's size.
+const SCRIPT_SIZE: f32 = 0.75;
+const SCRIPT_RISE: f32 = 0.4;
+const SCRIPT_DROP: f32 = 0.25;
 
 /// Draw one shaped run: glyph ids in a `TJ` array, with adjustments wherever the shaped position differs from the
 /// font's own advance (kerning, joined Arabic letters, marks), and marks raised or lowered with `Ts`.

@@ -40,6 +40,8 @@ struct G {
     size: f32,
     at: GlyphRef,
     space: bool,
+    /// Raised (`1`) or lowered (`-1`) against the line it was moved into, where no character says so.
+    script: i8,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -254,6 +256,7 @@ pub fn extract_page_in(
                         baseline: cy1 - g.origin.1,
                         size: run.size,
                         at: GlyphRef { run: ri, glyph: gi },
+                        script: 0,
                     });
                 }
                 continue;
@@ -329,6 +332,7 @@ pub fn extract_page_in(
                 baseline: cy1 - origin,
                 size: run.size,
                 at: GlyphRef { run: ri, glyph: gi },
+                script: 0,
             });
         }
     }
@@ -2264,8 +2268,8 @@ pub(crate) fn plain_form(c: char) -> Option<char> {
 /// they come out as rows of their own. Move each into the line it is set against and write it with the
 /// superscript or subscript character, so it stays with its word through translation.
 fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
-    // (from row, to row, glyph, its new text)
-    let mut moves: Vec<(usize, usize, usize, String)> = Vec::new();
+    // (from row, to row, glyph, its new text, or which way it stands where no character says that)
+    let mut moves: Vec<(usize, usize, usize, Result<String, i8>)> = Vec::new();
     for (ri, row) in rows.iter().enumerate() {
         // Candidates are short groups of characters standing on their own: a small letter inside a word of
         // small letters is just text.
@@ -2315,8 +2319,16 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
                         .collect()
                 })
                 .collect();
-            if let Some(texts) = texts {
-                moves.extend(group.iter().zip(texts).map(|(&i, t)| (ri, host, i, t)));
+            match texts {
+                Some(texts) => {
+                    moves.extend(group.iter().zip(texts).map(|(&i, t)| (ri, host, i, Ok(t))));
+                }
+                // The d of E_d, the max of x_max: Unicode has no small form of it. It goes into its line as
+                // it is, marked as raised or lowered, and is set so again around the words that translate it.
+                None => {
+                    let way = if raised { 1 } else { -1 };
+                    moves.extend(group.iter().map(|&i| (ri, host, i, Err(way))));
+                }
             }
         }
     }
@@ -2326,7 +2338,10 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
     for (from, to, glyph, text) in moves {
         rows[from].retain(|&i| i != glyph);
         rows[to].push(glyph);
-        glyphs[glyph].text = text;
+        match text {
+            Ok(text) => glyphs[glyph].text = text,
+            Err(way) => glyphs[glyph].script = way,
+        }
     }
     rows.retain(|row| !row.is_empty());
     for row in rows.iter_mut() {
@@ -2458,17 +2473,18 @@ fn line_text(glyphs: &[G], members: &[usize]) -> String {
     out.trim().to_owned()
 }
 
-/// What sets words apart inside a paragraph: bold, italic, a fixed pitch, the colour.
-type Look = (bool, bool, bool, u32);
+/// What sets words apart inside a paragraph: bold, italic, a fixed pitch, the colour, and standing raised or
+/// lowered.
+type Look = (bool, bool, bool, u32, i8);
 
 fn own_look(base: &TextStyle) -> Look {
-    (base.bold, base.italic, base.monospace, base.color)
+    (base.bold, base.italic, base.monospace, base.color, 0)
 }
 
 /// The look of a run of text inside a block. A colour close to the block's own is the block's own: black is
 /// written in more than one way.
-fn look(content: &PageContent, run: usize, base: &TextStyle) -> Look {
-    let r = &content.runs[run];
+fn look(content: &PageContent, g: &G, base: &TextStyle) -> Look {
+    let r = &content.runs[g.at.run];
     let far = (0..3).any(|k| {
         let own = (base.color >> (16 - 8 * k)) & 0xFF;
         u32::from(r.color[k]).abs_diff(own) > 40
@@ -2480,6 +2496,7 @@ fn look(content: &PageContent, run: usize, base: &TextStyle) -> Look {
         r.font.italic || r.slanted,
         r.font.fixed_pitch,
         if far { color } else { base.color },
+        g.script,
     )
 }
 
@@ -2494,10 +2511,10 @@ fn inline_styles(
     let (mut styles, mut looks) = (Vec::new(), Vec::new());
     for i in members {
         let g = &glyphs[i];
-        if g.space || !g.text.chars().any(char::is_alphanumeric) {
+        if g.space || (g.script == 0 && !g.text.chars().any(char::is_alphanumeric)) {
             continue;
         }
-        let look = look(content, g.at.run, base);
+        let look = look(content, g, base);
         if look == own || looks.contains(&look) {
             continue;
         }
@@ -2507,6 +2524,7 @@ fn inline_styles(
         looks.push(look);
         styles.push(TextStyle {
             color: look.3,
+            shift: look.4,
             ..run_style(content, g.at.run, base.font_size)
         });
     }
@@ -2534,7 +2552,7 @@ fn styled_text(
     let printed: Vec<Option<usize>> = ink
         .iter()
         .map(|g| {
-            let look = look(content, g.at.run, base);
+            let look = look(content, g, base);
             if look == own {
                 Some(0)
             } else {
@@ -2551,7 +2569,7 @@ fn styled_text(
         styles.push(match printed[n] {
             None if word => 0,
             None => before,
-            Some(k) if k == 0 || word => k,
+            Some(k) if k == 0 || word || g.script != 0 => k,
             Some(k) if looks[k - 1].2 && !base.monospace => k,
             Some(k) if before == k || printed.get(n + 1) == Some(&Some(k)) => k,
             Some(_) => 0,
@@ -2607,6 +2625,7 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
         italic: f.italic || r.slanted,
         serif: f.serif,
         monospace: f.fixed_pitch,
+        shift: 0,
     }
 }
 
@@ -2920,6 +2939,7 @@ mod tests {
                 size: 10.0,
                 at: GlyphRef { run: 0, glyph: n },
                 space: c == ' ',
+                script: 0,
             });
         };
         for (k, c) in text.chars().enumerate() {
@@ -3036,6 +3056,7 @@ mod tests {
                     italic: false,
                     serif: true,
                     monospace: false,
+                    shift: 0,
                 },
                 align: Align::Justify,
                 protected: false,

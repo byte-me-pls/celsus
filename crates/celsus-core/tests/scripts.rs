@@ -23,6 +23,7 @@ fn style() -> celsus_core::TextStyle {
         italic: false,
         serif: false,
         monospace: false,
+        shift: 0,
     }
 }
 
