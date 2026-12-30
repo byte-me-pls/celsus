@@ -11,21 +11,29 @@ use celsus_core::extract::extract_page;
 use celsus_core::fonts::FontSet;
 use celsus_core::render::BookWriter;
 
+/// What the letters of `/F5` are: `A` is the Chinese word for tea, `B` the one for water.
+const CHINESE: &str = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def \
+                       1 begincodespacerange <00> <FF> endcodespacerange \
+                       2 beginbfchar <41> <8336> <42> <6C34> endbfchar endcmap end end";
+
 /// A one-page PDF with the given content. `/F1` is Helvetica, `/F2` is Times, `/F3` is a face whose name and
-/// flags say nothing, with one width for every character, and `/F4` is Times in italics.
+/// flags say nothing, with one width for every character, `/F4` is Times in italics, and `/F5` writes Chinese
+/// (see [`CHINESE`]).
 fn page(content: &str) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [5 0 R] /Count 1 >>".to_string(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 8 0 R >> >> /Contents 6 0 R >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> /Contents 6 0 R >>".to_string(),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         format!(
             "<< /Type /Font /Subtype /TrueType /BaseFont /c8bf69+Listing /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [{}] >>",
             "500 ".repeat(95).trim_end()
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >>".to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 10 0 R >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{CHINESE}\nendstream", CHINESE.len()),
     ];
     let mut pdf = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
@@ -1152,4 +1160,44 @@ fn text_of_a_font_that_draws_another_script_is_left_as_it_is() {
     let pages = doc.pages().unwrap();
     let extracted = extract_page(&doc, &pages[0], 1).unwrap();
     assert!(extracted.layout.blocks.iter().all(|b| !b.protected));
+    // And so is a page of lines set without a space character, the words moved apart instead, as TeX sets
+    // them: names with capitals do not make a line one long word that could be none.
+    let line = |y: u32, words: &str| {
+        let words: Vec<String> = words.split(' ').map(|w| format!("({w})")).collect();
+        format!("BT /F2 11 Tf 72 {y} Td [{}] TJ ET\n", words.join(" -300 "))
+    };
+    let content: String = [
+        "Open questions are answered by Vladimir Karpukhin and Barlas Oguz of Facebook",
+        "with Sewon Min of the University of Washington and Danqi Chen of Princeton in a",
+        "paper on Dense Passage Retrieval which the Association for Computational",
+        "Linguistics printed in November of the year after the first Workshop in Hong",
+        "Kong and before the one that was held by the same people in Punta Cana.",
+    ]
+    .iter()
+    .cycle()
+    .zip((0..25).map(|i| 720 - 14 * i))
+    .map(|(words, y)| line(y, words))
+    .collect();
+    let doc = celsus_pdf::Document::load(page(&content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert!(
+        extracted.layout.blocks.iter().all(|b| !b.protected),
+        "{:?}",
+        blocks(&content)
+    );
+}
+
+#[test]
+fn a_word_of_one_chinese_character_is_translated() {
+    // The cells of a table on a slide: what there is to drink.
+    let content = "BT /F5 24 Tf 94 600 Td (A) Tj ET\n\
+                   BT /F5 24 Tf 250 600 Td (B) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert_eq!(found[0].source(), "茶");
+    assert!(found.iter().all(|b| !b.protected));
 }

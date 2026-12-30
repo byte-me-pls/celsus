@@ -1378,7 +1378,11 @@ pub fn extract_page_in(
             });
         let source = join_lines(text_lines.iter().map(|l| l.text.as_str()));
         let letters = source.chars().filter(|c| c.is_alphabetic()).count();
-        let protected = letters < 2
+        // One letter says nothing, unless it is a word by itself, as a Chinese character is ("茶", tea).
+        let word = source
+            .chars()
+            .any(|c| ('\u{3400}'..='\u{9FFF}').contains(&c));
+        let protected = (letters < 2 && !word)
             || (style.monospace && !reads_as_prose(&source))
             || looks_like_code(&source)
             || looks_like_formula(&source)
@@ -1710,20 +1714,29 @@ fn unread_fonts(
 ) -> Vec<*const celsus_pdf::font::Font> {
     let mut words: HashMap<*const celsus_pdf::font::Font, (usize, usize)> = HashMap::new();
     for line in lines {
-        let ink: Vec<&G> = line.glyphs.iter().map(|&i| &glyphs[i]).collect();
-        for word in ink.split(|g| g.space) {
-            let Some(first) = word.first() else { continue };
-            let font = &content.runs[first.at.run].font;
-            if font.names_its_letters()
-                || word
-                    .iter()
-                    .any(|g| !Rc::ptr_eq(&content.runs[g.at.run].font, font))
-            {
-                continue;
-            }
-            let text: String = word.iter().map(|g| g.text.as_str()).collect();
-            if let Some(word) = latin_word(&text) {
-                let n = words.entry(Rc::as_ptr(font)).or_default();
+        // The words of the line as they are read, with the spaces that are only gaps on the page, and for
+        // each the font of the line: a word or two in another one do not change what the line is set in.
+        let mut fonts: HashMap<*const celsus_pdf::font::Font, usize> = HashMap::new();
+        for g in line.glyphs.iter().map(|&i| &glyphs[i]).filter(|g| !g.space) {
+            *fonts
+                .entry(Rc::as_ptr(&content.runs[g.at.run].font))
+                .or_default() += 1;
+        }
+        let Some((&font, _)) = fonts.iter().max_by_key(|&(_, &n)| n) else {
+            continue;
+        };
+        let named = line
+            .glyphs
+            .iter()
+            .map(|&i| &content.runs[glyphs[i].at.run].font)
+            .find(|f| Rc::as_ptr(f) == font)
+            .is_some_and(|f| f.names_its_letters());
+        if named {
+            continue;
+        }
+        for word in line_text(glyphs, &line.glyphs).split_whitespace() {
+            if let Some(word) = latin_word(word) {
+                let n = words.entry(font).or_default();
                 n.0 += 1;
                 n.1 += usize::from(!word);
             }

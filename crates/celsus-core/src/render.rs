@@ -747,21 +747,22 @@ impl<'d> BookWriter<'d> {
                         }
                     }),
                 // What a scanned figure holds inside its box is not known: text in there stays in its place.
-                confined: extracted.scans.contains(&block.id)
+                // Nor do the words of a button or a tinted cell go lower: one line in a box little taller than
+                // it, which would otherwise grow and push all below it down, away from what is drawn there.
+                // They have the width of their box, though, which is theirs.
+                confined: (extracted.scans.contains(&block.id)
                     && (picture.is_none()
                         || $bodies
                             .iter()
-                            .any(|body| place::within(&body.rect, &block.rect))),
-                // Words of a colour of their own read off a scan, light words on a band among them, stay within
-                // their box: past it the ground is another.
-                // So do the words of a button or a tinted cell: one line in a box little taller than it, which
-                // would otherwise grow and push all below it down, away from what is drawn there.
-                boxed: (extracted.scans.contains(&block.id) && e.colour.is_some())
+                            .any(|body| place::within(&body.rect, &block.rect))))
                     || (block.lines.len() == 1
                         && $bodies.iter().any(|body| {
                             place::within(&body.rect, &block.rect)
                                 && body.rect.height() < block.style.font_size * 3.0
                         })),
+                // Words of a colour of their own read off a scan, light words on a band among them, stay within
+                // their box: past it the ground is another.
+                boxed: extracted.scans.contains(&block.id) && e.colour.is_some(),
             })
             .collect()
         };
