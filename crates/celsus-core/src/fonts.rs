@@ -224,8 +224,17 @@ impl FontSet {
         let mut for_script = (0..self.faces.len())
             .filter(|&i| script.is_some() && self.faces[i].script == script)
             .collect::<Vec<_>>();
-        // Of the weight asked for first; otherwise in the order they were found.
-        for_script.sort_by_key(|&i| self.faces[i].bold != style.bold);
+        // Of the weight asked for first, then with serifs or without as the text has them; otherwise in the
+        // order they were found.
+        let serif = if style.serif {
+            Family::Serif
+        } else {
+            Family::Sans
+        };
+        for_script.sort_by_key(|&i| {
+            let f = &self.faces[i];
+            (f.bold != style.bold, f.family != serif)
+        });
         // Chinese, Japanese and Korean fonts carry their own digits and Latin letters, designed to sit with the
         // ideographs; drawing those with a Western face in between looks patched. Other scripts mix well.
         let cjk = matches!(
@@ -395,8 +404,10 @@ impl FontSet {
                 let Ok(data) = std::fs::read(&p) else {
                     continue;
                 };
-                // A collection's first font is its regular face (Microsoft YaHei, Yu Gothic, SimSun...).
-                let Ok(font) = TrueType::parse_shared(Arc::new(data), 0) else {
+                // A collection's first font is its regular face (Microsoft YaHei, Yu Gothic, SimSun...), unless
+                // it holds one for each writing.
+                let index = face_for(&data, script);
+                let Ok(font) = TrueType::parse_shared(Arc::new(data), index) else {
                     continue;
                 };
                 let mut face =
@@ -406,7 +417,9 @@ impl FontSet {
                 loaded += 1;
                 // Its bold, where the system has one, for the headings.
                 let bold = bold_file(file).and_then(|f| path(&f)).and_then(|p| {
-                    let font = TrueType::parse_shared(Arc::new(std::fs::read(&p).ok()?), 0).ok()?;
+                    let data = std::fs::read(&p).ok()?;
+                    let index = face_for(&data, script);
+                    let font = TrueType::parse_shared(Arc::new(data), index).ok()?;
                     Some(FontFace::from_font(
                         p.display().to_string(),
                         font,
@@ -443,6 +456,23 @@ impl FontSet {
             ..Default::default()
         }
     }
+}
+
+/// Which font of a collection is the one for `script`. The collections of Noto CJK, the only fonts Android has
+/// for these writings, hold a face for Japanese, for Korean and for each of the two Chinese ones, in that order:
+/// the same characters, drawn the way each is used to. Any other collection is read from its first font.
+fn face_for(data: &[u8], script: Script) -> u32 {
+    let ending = match script {
+        Script::Hans => " SC",
+        Script::Hant => " TC",
+        Script::Jpan => " JP",
+        Script::Kore => " KR",
+        _ => return 0,
+    };
+    celsus_pdf::ttf::faces_in(&mut std::io::Cursor::new(data))
+        .iter()
+        .find(|f| f.family.ends_with(ending))
+        .map_or(0, |f| f.index)
 }
 
 /// The file a font's bold is kept in, going by the name of its regular: `NotoSansBengali-Bold.ttf`,
@@ -654,6 +684,8 @@ fn script_fonts(script: Script) -> &'static [(&'static str, Family)] {
             ("msyh.ttc", Sans),
             ("simsun.ttc", Serif),
             ("NotoSansSC-Regular.ttf", Sans),
+            ("NotoSansCJK-Regular.ttc", Sans),
+            ("NotoSerifCJK-Regular.ttc", Serif),
             ("wqy-zenhei.ttc", Sans),
             ("wqy-microhei.ttc", Sans),
             ("PingFang.ttc", Sans),
@@ -666,6 +698,8 @@ fn script_fonts(script: Script) -> &'static [(&'static str, Family)] {
             ("msjh.ttc", Sans),
             ("mingliu.ttc", Serif),
             ("NotoSansTC-Regular.ttf", Sans),
+            ("NotoSansCJK-Regular.ttc", Sans),
+            ("NotoSerifCJK-Regular.ttc", Serif),
             ("wqy-zenhei.ttc", Sans),
             ("wqy-microhei.ttc", Sans),
             ("PingFang.ttc", Sans),
@@ -679,6 +713,8 @@ fn script_fonts(script: Script) -> &'static [(&'static str, Family)] {
             ("meiryo.ttc", Sans),
             ("msgothic.ttc", Sans),
             ("NotoSansJP-Regular.ttf", Sans),
+            ("NotoSansCJK-Regular.ttc", Sans),
+            ("NotoSerifCJK-Regular.ttc", Serif),
             ("ipagp.ttf", Sans),
             ("wqy-zenhei.ttc", Sans),
             ("DroidSansFallbackFull.ttf", Sans),
@@ -687,6 +723,8 @@ fn script_fonts(script: Script) -> &'static [(&'static str, Family)] {
         Script::Kore => &[
             ("malgun.ttf", Sans),
             ("NotoSansKR-Regular.ttf", Sans),
+            ("NotoSansCJK-Regular.ttc", Sans),
+            ("NotoSerifCJK-Regular.ttc", Serif),
             ("NanumGothic.ttf", Sans),
             ("UnDotum.ttf", Sans),
             ("wqy-zenhei.ttc", Sans),
