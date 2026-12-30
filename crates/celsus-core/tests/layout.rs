@@ -310,7 +310,7 @@ fn roman_at_the_end_of_a_name_is_the_upright_cut_not_a_face_with_serifs() {
             .unwrap()
             .replace("/BaseFont /Helvetica ", &format!("/BaseFont /{name} "));
         // The file is read without its table of objects, which the longer name put out of place.
-        let pdf = pdf[..pdf.find("xref\n").unwrap()].as_bytes().to_vec();
+        let pdf = pdf.as_bytes()[..pdf.find("xref\n").unwrap()].to_vec();
         let doc = celsus_pdf::Document::load(pdf).unwrap();
         let pages = doc.pages().unwrap();
         extract_page(&doc, &pages[0], 1).unwrap().layout.blocks[0]
