@@ -1006,6 +1006,34 @@ fn a_cluster_reads_as_its_actual_text_not_as_its_glyphs() {
     assert_eq!(blocks(content), vec!["kind".to_string()]);
 }
 
+/// The items of a list each begin with a bullet written at the head of the line. Set one under the other at
+/// the spacing of a paragraph they are items all the same, each a text of its own.
+#[test]
+fn a_bullet_written_at_the_head_of_a_line_begins_an_item() {
+    let list = |sign: &str| {
+        let items = [
+            "517,678 adults living with asthma in the state",
+            "374,856 people living with a disease of the lung",
+            "One county that fails the standard for ozone",
+        ];
+        let mut content = String::new();
+        for (i, item) in items.iter().enumerate() {
+            content += &format!(
+                "BT /F1 12 Tf 72 {} Td ({sign} {item}) Tj ET\n",
+                700 - 14 * i
+            );
+        }
+        blocks(&content).len()
+    };
+    assert_eq!(list("\\267"), 3);
+    assert_eq!(list("*"), 3);
+    // A dash that happens to begin one line of a paragraph begins nothing.
+    let content = "BT /F1 12 Tf 72 700 Td (The fare is charged for the whole of the journey between) Tj ET\n\
+                   BT /F1 12 Tf 72 686 Td (- as the rules of the company have it - the first station) Tj ET\n\
+                   BT /F1 12 Tf 72 672 Td (and the last one, whatever the way the train has taken.) Tj ET\n";
+    assert_eq!(blocks(content).len(), 1);
+}
+
 /// A program that sets pages leaves signs of its own in what a glyph is said to read: where to indent to,
 /// a tab. They are no letters, and nothing is written for them.
 #[test]

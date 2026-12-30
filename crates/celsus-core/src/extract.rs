@@ -1008,23 +1008,39 @@ pub fn extract_page_in(
             (1.0..=9.0).contains(&w) && (1.0..=9.0).contains(&h) && (0.6..=1.6).contains(&(w / h))
         })
         .collect();
+    // A written bullet at the head of a line begins an item too. A sign that is also found in running text
+    // (a dash, a star) is a bullet where another line begins with it at the same place.
+    let bullets: Vec<Option<(char, bool)>> = lines
+        .iter()
+        .map(|l| bullet(&line_text(&glyphs, &l.glyphs)))
+        .collect();
     let begins_item: Vec<bool> = lines
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(li, l)| {
+            let written = bullets[li].is_some_and(|(sign, sure)| {
+                sure || lines.iter().zip(&bullets).enumerate().any(|(mi, (m, b))| {
+                    mi != li
+                        && b.is_some_and(|(other, _)| other == sign)
+                        && (m.rect.x0 - l.rect.x0).abs() < l.size * 0.3
+                })
+            });
             let before = |x1: f32| (-0.5..=l.size * 2.5).contains(&(l.rect.x0 - x1));
-            spots.iter().any(|s| {
-                let y = (s.y0 + s.y1) / 2.0;
-                s.height() < l.size * 0.8
-                    && before(s.x1)
-                    && y > l.baseline - l.size * 0.85
-                    && y < l.baseline + l.size * 0.1
-            }) || lines.iter().any(|m| {
-                (m.baseline - l.baseline).abs() < l.size * 0.3
-                    && before(m.rect.x1)
-                    && (is_mark(m)
-                        || item_number(&line_text(&glyphs, &m.glyphs))
-                            .is_some_and(|(_, alone)| alone))
-            })
+            written
+                || spots.iter().any(|s| {
+                    let y = (s.y0 + s.y1) / 2.0;
+                    s.height() < l.size * 0.8
+                        && before(s.x1)
+                        && y > l.baseline - l.size * 0.85
+                        && y < l.baseline + l.size * 0.1
+                })
+                || lines.iter().any(|m| {
+                    (m.baseline - l.baseline).abs() < l.size * 0.3
+                        && before(m.rect.x1)
+                        && (is_mark(m)
+                            || item_number(&line_text(&glyphs, &m.glyphs))
+                                .is_some_and(|(_, alone)| alone))
+                })
         })
         .collect();
     let item: Vec<Option<u32>> = lines
@@ -2835,6 +2851,20 @@ fn detect_align(lines: &[TextLine], block: &Rect, size: f32) -> Align {
     } else {
         Align::Left
     }
+}
+
+/// The bullet a line of text begins with, before a space and the words of its item, and whether the sign is
+/// used for nothing else.
+fn bullet(line: &str) -> Option<(char, bool)> {
+    let mut chars = line.trim_start().chars();
+    let sign = chars.next()?;
+    let sure = "•◦▪▫●○■□‣⁃∙➢➤►▶◆❖✓✔".contains(sign);
+    if !sure && !"*-–—›»".contains(sign) {
+        return None;
+    }
+    let rest = chars.as_str();
+    (rest.starts_with(char::is_whitespace) && rest.chars().any(char::is_alphanumeric))
+        .then_some((sign, sure))
 }
 
 /// The number a list entry begins with ("3. …", "3) …"), and whether nothing follows it.
