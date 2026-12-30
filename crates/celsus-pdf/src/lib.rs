@@ -4,6 +4,7 @@
 //! every piece of text with its exact position, font, size and colour, and writing a translated page back by
 //! changing only the text that was translated. Everything else on a page is left byte for byte as it was.
 
+pub mod cff;
 pub mod cmap;
 pub mod content;
 mod crypt;

@@ -1,7 +1,9 @@
-//! Reading TrueType fonts (glyph outlines in `glyf`) and cutting them down to the glyphs a document uses.
+//! Reading TrueType and OpenType fonts and cutting them down to the glyphs a document uses.
 //!
-//! The subset keeps every glyph id where it was and only empties the outlines that are not needed. Glyph ids can
-//! then be used directly as CIDs (`/CIDToGIDMap /Identity`), and the file shrinks to the glyphs actually drawn.
+//! With TrueType outlines (in `glyf`), the subset keeps every glyph id where it was and only empties the outlines
+//! that are not needed. Glyph ids can then be used directly as CIDs (`/CIDToGIDMap /Identity`), and the file
+//! shrinks to the glyphs actually drawn. With CFF outlines (a font tagged `OTTO`), the subset is the `CFF ` table
+//! alone, cut down in [`crate::cff`] so that glyph ids can be used as CIDs there too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -21,6 +23,8 @@ pub struct TrueType {
     pub descender: i16,
     pub num_glyphs: u16,
     long_loca: bool,
+    /// Outlines in a `CFF ` table and not in `glyf`.
+    cff: bool,
     advances: Vec<u16>,
     cmap: BTreeMap<u32, u16>,
     /// From the font's OS/2 table: weight class (400 regular, 700 bold) and the italic bit.
@@ -51,8 +55,11 @@ pub struct FaceInfo {
     pub embeddable: bool,
     /// The Unicode ranges the font says it covers, bit by bit.
     pub ranges: [u32; 4],
-    /// Outlines in `glyf`: the kind that can be read and cut down here.
+    /// Outlines in `glyf`: TrueType ones.
     pub truetype: bool,
+    /// Outlines in a `CFF ` table, as most Chinese, Japanese and Korean fonts have them. Both kinds can be read
+    /// and cut down here; the variable kind (`CFF2`) cannot.
+    pub cff: bool,
 }
 
 /// The faces of a font file or collection. Nothing comes back for a file that is not a font.
@@ -112,6 +119,7 @@ fn face_at<R: Read + Seek>(file: &mut R, at: u64, index: u32) -> Option<FaceInfo
         weight: 400,
         embeddable: true,
         truetype: table(b"glyf").is_some(),
+        cff: version == 0x4F54_544F && table(b"CFF ").is_some(),
         ..FaceInfo::default()
     };
     if let Some((at, len)) = table(b"OS/2").filter(|(_, len)| *len >= 64) {
@@ -198,7 +206,7 @@ pub fn style_bits(font: &[u8]) -> Option<(bool, bool)> {
     Some((bits & 1 != 0, bits & 2 != 0))
 }
 
-fn u16_at(d: &[u8], o: usize) -> Option<u16> {
+pub(crate) fn u16_at(d: &[u8], o: usize) -> Option<u16> {
     d.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
 }
 
@@ -206,7 +214,7 @@ fn i16_at(d: &[u8], o: usize) -> Option<i16> {
     u16_at(d, o).map(|v| v as i16)
 }
 
-fn u32_at(d: &[u8], o: usize) -> Option<u32> {
+pub(crate) fn u32_at(d: &[u8], o: usize) -> Option<u32> {
     d.get(o..o + 4)
         .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
@@ -242,13 +250,9 @@ impl TrueType {
             return Err(bad("not a font collection"));
         };
         let version = u32_at(&data, base).ok_or(bad("too short"))?;
-        if version == 0x4F54544F {
-            return Err(bad(
-                "CFF-based OpenType fonts are not supported; use a TrueType (.ttf) font",
-            ));
-        }
-        if version != 0x0001_0000 && version != 0x7472_7565 {
-            return Err(bad("not a TrueType font"));
+        let cff = version == 0x4F54_544F;
+        if !cff && version != 0x0001_0000 && version != 0x7472_7565 {
+            return Err(bad("not a TrueType or OpenType font"));
         }
         let count = u16_at(&data, base + 4).ok_or(bad("header"))? as usize;
         let mut tables = BTreeMap::new();
@@ -276,8 +280,21 @@ impl TrueType {
         let (hhea, _) = t(b"hhea")?;
         let (maxp, _) = t(b"maxp")?;
         let (hmtx, hmtx_len) = t(b"hmtx")?;
-        t(b"loca")?;
-        t(b"glyf")?;
+        if cff {
+            // The variable kind of CFF outlines is another format altogether.
+            if !tables.contains_key(b"CFF ") && tables.contains_key(b"CFF2") {
+                return Err(bad(
+                    "variable CFF2 outlines are not supported; use a font with CFF or TrueType outlines",
+                ));
+            }
+            let (at, len) = t(b"CFF ")?;
+            if crate::cff::Cff::read(&data[at..at + len]).is_none() {
+                return Err(bad("CFF outlines that cannot be read"));
+            }
+        } else {
+            t(b"loca")?;
+            t(b"glyf")?;
+        }
         let units_per_em = u16_at(&data, head + 18).ok_or(bad("head"))?.max(16);
         let bbox = [
             i16_at(&data, head + 36).unwrap_or(0),
@@ -315,6 +332,7 @@ impl TrueType {
             descender,
             num_glyphs,
             long_loca,
+            cff,
             advances,
             cmap: BTreeMap::new(),
             weight,
@@ -343,6 +361,12 @@ impl TrueType {
     /// The file the font came from and its index in it, for a shaping engine that reads OpenType layout tables.
     pub fn source(&self) -> (&[u8], u32) {
         (&self.data, self.index)
+    }
+
+    /// Whether the outlines are CFF ones (an OpenType font tagged `OTTO`) and not TrueType ones. Such a font goes
+    /// into a PDF as a `CIDFontType0`, and [`TrueType::subset`] gives its `CFF ` table alone.
+    pub fn is_cff(&self) -> bool {
+        self.cff
     }
 
     fn table(&self, tag: &[u8; 4]) -> &[u8] {
@@ -477,7 +501,11 @@ impl TrueType {
         units as f32 / f32::from(self.units_per_em) * size
     }
 
+    /// Where the outline of a glyph is in `glyf`; nowhere for a font with CFF outlines.
     fn glyph_range(&self, gid: u16) -> (usize, usize) {
+        if self.cff {
+            return (0, 0);
+        }
         let loca = self.table(b"loca");
         let g = gid as usize;
         if self.long_loca {
@@ -525,7 +553,17 @@ impl TrueType {
     }
 
     /// A copy of the font that only has outlines for `used` (plus `.notdef` and composite parts).
+    ///
+    /// For a font with TrueType outlines this is a whole font file, for a `FontFile2` stream. For one with CFF
+    /// outlines ([`TrueType::is_cff`]) it is the bare `CFF ` table, for a `FontFile3` stream of the subtype
+    /// `CIDFontType0C`. Either way a glyph is still drawn by the id it has in the whole font.
     pub fn subset(&self, used: &BTreeSet<u16>) -> Vec<u8> {
+        if self.cff {
+            // A table that cannot be cut down goes in whole: larger, with every glyph where it was. Only a font
+            // that gives its glyphs CIDs other than their glyph ids would then draw the wrong ones, which is rare.
+            let table = self.table(b"CFF ");
+            return crate::cff::subset(table, used).unwrap_or_else(|| table.to_vec());
+        }
         let mut keep: BTreeSet<u16> = used
             .iter()
             .copied()
@@ -635,9 +673,81 @@ fn build_font(tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     out
 }
 
+/// A font file for tests around the outlines `outlines`, in a table called `tag`: four glyphs, each wider than
+/// the one before, and the letters A, B and C drawn by glyphs 1, 2 and 3.
+#[cfg(test)]
+pub(crate) fn opentype_around(outlines: &[u8], tag: &[u8; 4]) -> Vec<u8> {
+    let shorts =
+        |values: &[u16]| -> Vec<u8> { values.iter().flat_map(|v| v.to_be_bytes()).collect() };
+    let mut head = vec![0u8; 54];
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    head[36..44].copy_from_slice(&shorts(&[0, 0xFF38, 800, 900]));
+    let mut hhea = vec![0u8; 36];
+    hhea[4..8].copy_from_slice(&shorts(&[800, 0xFF38]));
+    hhea[34..36].copy_from_slice(&4u16.to_be_bytes());
+    // Version 0.5, the one without the limits that only TrueType outlines have.
+    let maxp = shorts(&[0, 0x5000, 4]);
+    let hmtx = shorts(&[500, 0, 600, 0, 700, 0, 800, 0]);
+    let mut cmap = shorts(&[0, 1, 3, 1, 0, 12]);
+    cmap.extend(shorts(&[4, 32, 0, 4, 4, 1, 0]));
+    cmap.extend(shorts(&[0x43, 0xFFFF, 0, 0x41, 0xFFFF, 0xFFC0, 1, 0, 0]));
+    let mut name = shorts(&[0, 1, 18, 3, 1, 0x0409, 1, 12, 0]);
+    name.extend("Sample".encode_utf16().flat_map(u16::to_be_bytes));
+    let tables: [(&[u8; 4], &[u8]); 7] = [
+        (tag, outlines),
+        (b"cmap", &cmap),
+        (b"head", &head),
+        (b"hhea", &hhea),
+        (b"hmtx", &hmtx),
+        (b"maxp", &maxp),
+        (b"name", &name),
+    ];
+    let mut out = b"OTTO".to_vec();
+    out.extend(shorts(&[tables.len() as u16, 0, 0, 0]));
+    let mut at = 12 + 16 * tables.len();
+    for (tag, data) in tables {
+        out.extend(*tag);
+        out.extend(0u32.to_be_bytes());
+        out.extend((at as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        at += data.len();
+    }
+    for (_, data) in tables {
+        out.extend(data);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cff::Cff;
+
+    /// The font Android draws Chinese, Japanese and Korean with, or the same one on a desktop. Its outlines are
+    /// CFF ones, and its glyphs are known by number.
+    fn cjk_font() -> Option<Arc<Vec<u8>>> {
+        [
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        ]
+        .iter()
+        .find_map(|p| std::fs::read(p).ok())
+        .map(Arc::new)
+    }
+
+    /// A font with CFF outlines whose glyphs are known by name.
+    fn named_cff_font() -> Option<Vec<u8>> {
+        [
+            "/system/fonts/NotoSansMyanmar-Regular.otf",
+            "/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf",
+            "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+            "/System/Library/Fonts/Supplemental/Baskerville.otf",
+        ]
+        .iter()
+        .find_map(|p| std::fs::read(p).ok())
+    }
 
     fn system_font() -> Option<Vec<u8>> {
         [
@@ -780,5 +890,139 @@ mod tests {
         let again = TrueType::parse(subset).unwrap();
         assert_eq!(again.glyph('ş'), Some(g));
         assert_eq!(again.advance(g), font.advance(g));
+    }
+
+    #[test]
+    fn a_font_with_cff_outlines_is_read_like_any_other() {
+        let data = opentype_around(&crate::cff::sample(true), b"CFF ");
+        let font = TrueType::parse(data.clone()).unwrap();
+        assert!(font.is_cff());
+        assert_eq!((font.num_glyphs, font.units_per_em), (4, 1000));
+        assert_eq!((font.ascender, font.descender), (800, -200));
+        assert_eq!(font.bbox, [0, -200, 800, 900]);
+        assert_eq!(
+            (font.glyph('A'), font.glyph('C'), font.glyph('D')),
+            (Some(1), Some(3), None)
+        );
+        assert_eq!((font.advance(0), font.advance(3)), (500, 800));
+        assert_eq!(font.text_width("AB", 10.0), 13.0);
+        // Nothing of it is in `glyf`.
+        assert!(font.components(2).is_empty());
+        assert_eq!(font.glyph_range(2), (0, 0));
+
+        // The subset is the outlines alone, each glyph under the id it has in the whole font.
+        let subset = font.subset(&BTreeSet::from([2]));
+        let program = Cff::read(&subset).unwrap();
+        assert_eq!(program.charset(), Some(vec![0, 2]));
+        let whole = crate::cff::sample(true);
+        assert_eq!(
+            program.charstring(1),
+            Cff::read(&whole).unwrap().charstring(2)
+        );
+
+        let faces = faces_in(&mut std::io::Cursor::new(&data));
+        assert_eq!(faces.len(), 1);
+        assert_eq!(
+            (faces[0].family.as_str(), faces[0].cff, faces[0].truetype),
+            ("Sample", true, false)
+        );
+
+        // Outlines that cannot be cut down go in whole: here glyph 3 is put together from two other glyphs.
+        let mut outlines = crate::cff::sample(false);
+        let glyph = [149, 149, 21, 139, 14];
+        let at = outlines.windows(5).position(|w| w == glyph).unwrap();
+        outlines[at..at + 5].copy_from_slice(&[139, 139, 180, 204, 14]);
+        let font = TrueType::parse(opentype_around(&outlines, b"CFF ")).unwrap();
+        assert_eq!(font.subset(&BTreeSet::from([3])), outlines);
+        assert!(font.subset(&BTreeSet::from([2])).len() < outlines.len());
+    }
+
+    #[test]
+    fn a_font_with_outlines_that_cannot_be_read_is_refused() {
+        let text = |data: Vec<u8>| TrueType::parse(data).unwrap_err().to_string();
+        // The variable kind of CFF outlines.
+        let variable = opentype_around(&[2, 0, 5, 0, 0], b"CFF2");
+        assert!(
+            text(variable.clone()).contains("CFF2"),
+            "{}",
+            text(variable)
+        );
+        assert!(
+            !faces_in(&mut std::io::Cursor::new(&opentype_around(
+                &[2, 0, 5, 0, 0],
+                b"CFF2"
+            )))[0]
+                .cff
+        );
+        // No outlines at all, and outlines that are not a font program.
+        assert!(text(opentype_around(&[], b"none")).contains("missing CFF"));
+        assert!(text(opentype_around(b"not outlines", b"CFF ")).contains("CFF outlines"));
+        // TrueType outlines are still asked for in a font that says it has them.
+        let mut truetype = opentype_around(&crate::cff::sample(true), b"CFF ");
+        truetype[..4].copy_from_slice(&[0, 1, 0, 0]);
+        assert!(text(truetype).contains("missing loca"));
+    }
+
+    #[test]
+    fn a_cff_font_keeps_only_the_glyphs_used() {
+        let Some(data) = cjk_font() else { return };
+        assert!(TrueType::count_in(&data) > 1);
+        let font = TrueType::parse_shared(data, 2).unwrap();
+        assert!(font.is_cff());
+        let used: BTreeSet<u16> = "中文测试 汉字 2024 かな 한글"
+            .chars()
+            .map(|c| font.glyph(c).expect("a glyph for every character"))
+            .collect();
+        assert_eq!(used.len(), 14);
+        assert!(used.iter().all(|&g| font.advance(g) > 0));
+        let table = font.table(b"CFF ");
+        let subset = font.subset(&used);
+        assert!(subset.len() < 20_000, "{} of {}", subset.len(), table.len());
+        let (whole, program) = (Cff::read(table).unwrap(), Cff::read(&subset).unwrap());
+        assert!(whole.is_cid_keyed() && program.is_cid_keyed());
+        // Glyph 0, then the glyphs used in the order they have in the font, known by the ids they have there.
+        assert_eq!(program.glyph_count(), used.len() + 1);
+        let ids: Vec<u16> = std::iter::once(0).chain(used.iter().copied()).collect();
+        assert_eq!(program.charset(), Some(ids.clone()));
+        for (new, &old) in ids.iter().enumerate() {
+            assert!(whole.charstring(old).is_some_and(|c| !c.is_empty()));
+            assert_eq!(program.charstring(new as u16), whole.charstring(old));
+        }
+        // Cut down again, nothing more goes.
+        assert_eq!(
+            crate::cff::subset(&subset, &(1..=used.len() as u16).collect()).map(|s| s.len()),
+            Some(subset.len())
+        );
+    }
+
+    #[test]
+    fn a_cff_font_with_named_glyphs_keeps_them_where_they_were() {
+        let Some(data) = named_cff_font() else { return };
+        let font = TrueType::parse(data).unwrap();
+        assert!(font.is_cff());
+        let used: BTreeSet<u16> = "Çeviri 2024"
+            .chars()
+            .filter_map(|c| font.glyph(c))
+            .collect();
+        assert!(used.len() > 5);
+        let table = font.table(b"CFF ");
+        let subset = font.subset(&used);
+        assert!(
+            subset.len() < table.len() / 3,
+            "{} of {}",
+            subset.len(),
+            table.len()
+        );
+        let (whole, program) = (Cff::read(table).unwrap(), Cff::read(&subset).unwrap());
+        assert!(!whole.is_cid_keyed() && !program.is_cid_keyed());
+        assert_eq!(program.glyph_count(), whole.glyph_count());
+        assert_eq!(program.charset(), whole.charset());
+        for gid in 0..font.num_glyphs {
+            if gid == 0 || used.contains(&gid) {
+                assert_eq!(program.charstring(gid), whole.charstring(gid));
+            } else {
+                assert_eq!(program.charstring(gid), Some(&[14][..]));
+            }
+        }
     }
 }
