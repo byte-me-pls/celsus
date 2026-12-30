@@ -234,7 +234,7 @@ impl Session<'_> {
     /// What to tell the model when its translation of a block is well past the room the block has.
     fn too_long(&self, id: &BlockId, text: &str) -> Option<String> {
         let max = *self.limits.get(id)?;
-        let used = crate::inline::without_tags(text).chars().count();
+        let used = length_in(&crate::inline::without_tags(text), &self.options.to);
         (used * 4 > max * 5).then(|| {
             format!(
                 "The translation has {used} characters, but there is room for only {max} where it stands: \
@@ -410,6 +410,22 @@ pub fn room(block: &crate::layout::TextBlock, to: &Language) -> Option<usize> {
         all.max(wide)
     };
     Some(most + most.div_ceil(6) + 2)
+}
+
+/// How long `text` is, in characters of the writing of `to`. In a writing of wide characters a name or a figure
+/// left in Latin letters takes half the room of as many characters of that writing.
+pub fn length_in(text: &str, to: &Language) -> usize {
+    let each = crate::languages::info(to).map_or(0.5, |i| character_width(i.script));
+    if each < 0.9 {
+        return text.chars().count();
+    }
+    let wide = |c: char| {
+        matches!(u32::from(c),
+            0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6)
+    };
+    let halves: usize = text.chars().map(|c| if wide(c) { 2 } else { 1 }).sum();
+    halves.div_ceil(2)
 }
 
 /// How wide a character of running text in `script` is on average, spaces counted, in parts of its size.

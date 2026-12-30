@@ -180,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "size": b.style.font_size,
                         "chars": b.plain().chars().count(),
                         "room": celsus_core::pipeline::room(b, &to),
+                        "length": translations.get(&b.id).map(|t| celsus_core::pipeline::length_in(&celsus_core::inline::without_tags(t), &to)),
                         "source": b.source(),
                         "text": b.plain().chars().take(80).collect::<String>(),
                         "lines": b.lines.iter().map(|l| json!([l.rect.x0, l.rect.y0, l.rect.x1, l.rect.y1, l.text.chars().take(30).collect::<String>()])).collect::<Vec<_>>(),

@@ -248,6 +248,15 @@ fn a_label_leaves_fewer_chinese_characters_than_it_has_letters() {
     // A Chinese character is as wide as two letters.
     let chinese = room(label, &zh).unwrap();
     assert!((12..=18).contains(&chinese), "{chinese}");
+    // A name left as it is takes half the room there that its letters would take as Chinese characters.
+    assert_eq!(
+        celsus_core::pipeline::length_in("Valle Redondo 酒庄", &zh),
+        9
+    );
+    assert_eq!(
+        celsus_core::pipeline::length_in("Valle Redondo 酒庄", &fr),
+        16
+    );
 }
 
 #[test]
