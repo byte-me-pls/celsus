@@ -21,7 +21,7 @@ use crate::extract::{ExtractedPage, GlyphRef};
 use crate::fit::Measure;
 use crate::fonts::FontSet;
 use crate::inline;
-use crate::layout::{BlockId, Rect, TextBlock, TextStyle};
+use crate::layout::{Align, BlockId, Rect, TextBlock, TextStyle};
 use crate::mirror;
 use crate::place;
 use crate::shape::Shaper;
@@ -628,16 +628,57 @@ impl<'d> BookWriter<'d> {
                 if !rtl || plan.is_some() || !tables.is_empty() || e.companion {
                     return None;
                 }
-                if place::reads_from_the_right(b) != Some(false) {
+                if place::reads_from_the_right(b) != Some(false)
+                    || !matches!(b.align, Align::Left | Align::Justify)
+                {
                     return None;
                 }
-                place::mark_beside(b, obstacles.iter().chain(&found))
+                let drawn = || obstacles.iter().chain(&found);
+                let size = b.style.font_size;
+                place::mark_beside(b, drawn())
                     .filter(|m| m.x1 <= b.rect.x0 + 0.5)
+                    // One mark and no more: the squares between the entries of a legend stay where they are.
+                    .filter(|m| {
+                        !drawn().any(|o| {
+                            o != m
+                                && o.width() <= size * 3.0
+                                && o.height() <= size * 3.0
+                                && o.overlaps(&b.rect, 0.5)
+                        })
+                    })
                     .filter(|m| {
                         picture
                             .as_ref()
                             .is_some_and(|p| p.paper_around(m).is_some())
                     })
+            })
+            .collect();
+        // The dots of one list stand under one another again: behind the item that reaches furthest. Where
+        // something else stands there, the dot stays.
+        let marks: Vec<Option<(Rect, f32)>> = entries
+            .iter()
+            .zip(&marks)
+            .map(|(e, mark)| {
+                let mark = (*mark)?;
+                let edge = entries
+                    .iter()
+                    .zip(&marks)
+                    .filter(|(_, other)| other.is_some_and(|o| (o.x0 - mark.x0).abs() < 1.5))
+                    .map(|(e, _)| e.block.rect.x1)
+                    .fold(f32::MIN, f32::max);
+                let there = Rect {
+                    x0: edge - mark.width(),
+                    x1: edge,
+                    ..mark
+                };
+                let taken =
+                    obstacles.iter().chain(&found).any(|o| {
+                        *o != mark && o.overlaps(&there, 0.5) && !place::within(o, &there)
+                    }) || layout
+                        .blocks
+                        .iter()
+                        .any(|o| o.id != e.block.id && o.rect.overlaps(&there, 0.5));
+                (!taken).then_some((mark, edge))
             })
             .collect();
         // The items to place, for the blocks where they stand and the bodies around them.
@@ -650,7 +691,7 @@ impl<'d> BookWriter<'d> {
             .zip(&marks)
             .map(|(((e, shaper), &block), mark)| place::Item {
                 block,
-                mark: *mark,
+                mark: mark.map(|(mark, edge)| (mark.x0, edge - (block.rect.x0 - mark.x0))),
                 text: &e.text,
                 measure: shaper,
                 companion: e.companion,
@@ -897,7 +938,9 @@ impl<'d> BookWriter<'d> {
                     y1: l.baseline + size * 0.3,
                 })
             });
+            // And text whose mark changes sides: it reaches into the place the mark is painted out of.
             let by_a_move = carried > 0.3
+                || marks[k].is_some()
                 || moves
                     .iter()
                     .any(|(was, by, _)| was.union(&lowered(was, *by)).overlaps(&reach, -2.0));
@@ -1437,59 +1480,6 @@ impl<'d> BookWriter<'d> {
         if !whites.is_empty() {
             stream.extend_from_slice(format!("q\n{whites}Q\n").as_bytes());
         }
-        // The marks that change sides: each painted over where it was, and the page's content once more, moved
-        // sideways, of which only what shows through their new places.
-        let turned: Vec<(Rect, f32, [u8; 3])> = entries
-            .iter()
-            .zip(&marks)
-            .zip(&placed)
-            .zip(&solved.carried)
-            .filter(|((_, placed), carried)| placed.is_some() && carried.abs() < 0.3)
-            .filter_map(|(((e, mark), _), _)| {
-                let mark = (*mark)?;
-                let paper = picture.as_ref()?.paper_around(&mark)?;
-                let was = Rect {
-                    x0: mark.x0 - 0.7,
-                    y0: mark.y0 - 0.7,
-                    x1: mark.x1 + 0.7,
-                    y1: mark.y1 + 0.7,
-                };
-                Some((was, e.block.rect.x1 - mark.x1, paper))
-            })
-            .collect();
-        if !turned.is_empty() {
-            let own = edit(content, &removals, &[])
-                .remove(&Source::Page)
-                .or_else(|| extracted.content.data.get(&Source::Page).cloned())
-                .unwrap_or_default();
-            let re = |r: &Rect, dx: f32| {
-                format!(
-                    "{} {} {} {} re",
-                    real(cx0 + f64::from(r.x0 + dx)),
-                    real(cy1 - f64::from(r.y1)),
-                    real(f64::from(r.x1 - r.x0)),
-                    real(f64::from(r.y1 - r.y0))
-                )
-            };
-            for (was, _, paper) in &turned {
-                let colour = paper.map(|v| real(f64::from(v) / 255.0)).join(" ");
-                stream
-                    .extend_from_slice(format!("q {colour} rg {} f Q\n", re(was, 0.0)).as_bytes());
-            }
-            let mut distances: Vec<f32> = turned.iter().map(|(_, dx, _)| *dx).collect();
-            distances.sort_by(f32::total_cmp);
-            distances.dedup_by(|a, b| (*a - *b).abs() < 0.01);
-            for dx in distances {
-                let mut lead = String::from("q\n");
-                for (was, _, _) in turned.iter().filter(|(_, by, _)| (by - dx).abs() < 0.01) {
-                    writeln!(lead, "{}", re(was, dx)).unwrap();
-                }
-                writeln!(lead, "W n\n1 0 0 1 {} 0 cm", real(f64::from(dx))).unwrap();
-                stream.extend_from_slice(lead.as_bytes());
-                moved(&mut self.saver, &mut stream, &own);
-                stream.extend_from_slice(b"Q\n");
-            }
-        }
         // Then each body in its new place: the page's content once more, moved down, and of it only what shows
         // through the new places of the bodies that went this far.
         for (n, step) in steps.iter().enumerate() {
@@ -1576,6 +1566,74 @@ impl<'d> BookWriter<'d> {
                     moved(&mut self.saver, &mut stream, &bare);
                     stream.extend_from_slice(b"Q\n");
                 }
+            }
+        }
+        // The marks that change sides, each as far down as its item went: painted over where it was, and the
+        // page's content once more without its text, moved, of which only what shows through their new places.
+        let turned: Vec<(Rect, f32, f32, [u8; 3])> = marks
+            .iter()
+            .zip(&placed)
+            .zip(&solved.carried)
+            .filter(|((_, placed), _)| placed.is_some())
+            .filter_map(|((mark, _), carried)| {
+                let (mark, edge) = (*mark)?;
+                let paper = picture.as_ref()?.paper_around(&mark)?;
+                let was = Rect {
+                    x0: mark.x0 - 0.7,
+                    y0: mark.y0 - 0.7 + carried,
+                    x1: mark.x1 + 0.7,
+                    y1: mark.y1 + 0.7 + carried,
+                };
+                Some((was, edge - mark.x1, *carried, paper))
+            })
+            .collect();
+        if !turned.is_empty() {
+            let mut bare = removals.clone();
+            for (r, run) in content.runs.iter().enumerate() {
+                if run.source == Source::Page {
+                    bare.entry(r).or_default().extend(0..run.glyphs.len());
+                }
+            }
+            let own = edit(content, &bare, &[])
+                .remove(&Source::Page)
+                .or_else(|| extracted.content.data.get(&Source::Page).cloned())
+                .unwrap_or_default();
+            let re = |r: &Rect, dx: f32| {
+                format!(
+                    "{} {} {} {} re",
+                    real(cx0 + f64::from(r.x0 + dx)),
+                    real(cy1 - f64::from(r.y1)),
+                    real(f64::from(r.x1 - r.x0)),
+                    real(f64::from(r.y1 - r.y0))
+                )
+            };
+            for (was, _, _, paper) in &turned {
+                let colour = paper.map(|v| real(f64::from(v) / 255.0)).join(" ");
+                stream
+                    .extend_from_slice(format!("q {colour} rg {} f Q\n", re(was, 0.0)).as_bytes());
+            }
+            let mut ways: Vec<(f32, f32)> =
+                turned.iter().map(|(_, dx, dy, _)| (*dx, *dy)).collect();
+            ways.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            ways.dedup_by(|a, b| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01);
+            for (dx, dy) in ways {
+                let mut lead = String::from("q\n");
+                for (was, _, _, _) in turned
+                    .iter()
+                    .filter(|(_, x, y, _)| (x - dx).abs() < 0.01 && (y - dy).abs() < 0.01)
+                {
+                    writeln!(lead, "{}", re(was, dx)).unwrap();
+                }
+                writeln!(
+                    lead,
+                    "W n\n1 0 0 1 {} {} cm",
+                    real(f64::from(dx)),
+                    real(f64::from(-dy))
+                )
+                .unwrap();
+                stream.extend_from_slice(lead.as_bytes());
+                moved(&mut self.saver, &mut stream, &own);
+                stream.extend_from_slice(b"Q\n");
             }
         }
         if !whites_after.is_empty() {

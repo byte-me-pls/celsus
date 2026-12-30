@@ -40,10 +40,10 @@ pub struct Item<'a> {
     /// The translation stays within the box of its original, no wider and no lower: the ground past it is not
     /// the ground it stands on.
     pub boxed: bool,
-    /// The mark drawn before the first line (see [`mark_beside`]) that the caller draws behind the block
-    /// instead, for a language read the other way: the lines end short of the block's edge by the room the
-    /// mark took before it.
-    pub mark: Option<Rect>,
+    /// From where to where the lines go, when the mark drawn before the first line (see [`mark_beside`]) is
+    /// drawn behind the block instead by the caller, for a language read the other way: from where the mark
+    /// stood to short of where it stands now, by the room there was between the two.
+    pub mark: Option<(f32, f32)>,
 }
 
 /// The mark drawn before the first line of `block` or after it, among the things `drawn` on the page: the dot
@@ -877,9 +877,9 @@ fn build(
             }
         };
         // A mark that goes behind the block takes there the room it had before it.
-        let right = match it.mark {
-            Some(mark) if align == Align::Right => right.min(r.x1 - (r.x0 - mark.x0)),
-            _ => right,
+        let (left, right) = match it.mark {
+            Some((from, to)) if align == Align::Right => (left.min(from), to.min(lim_r.max(r.x1))),
+            _ => (left, right),
         };
         let span = (left.min(r.x0), right.max(r.x1));
 
