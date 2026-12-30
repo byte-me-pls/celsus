@@ -195,6 +195,44 @@ fn a_paragraph_set_with_double_spacing_is_one_paragraph() {
 }
 
 #[test]
+fn the_lines_of_an_address_stay_lines() {
+    // A letter: the address at the right, over paragraphs that fill the measure.
+    let content = "BT /F2 10 Tf 320 720 Td (Monsieur Arnold Pelletier) Tj ET\n\
+                   BT /F2 10 Tf 320 707 Td (Residence Upper Gardens) Tj ET\n\
+                   BT /F2 10 Tf 320 694 Td (Building C, Flat 24) Tj ET\n\
+                   BT /F2 10 Tf 72 640 Td (We have received the statement that you sent to us on the eighth of November about the water that) Tj ET\n\
+                   BT /F2 10 Tf 72 627 Td (came through the ceiling of your flat, and we thank you for it.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert!(
+        found[0].separate_lines,
+        "the address was read as running text"
+    );
+    assert!(!found[1].separate_lines, "the paragraph was read as lines");
+}
+
+#[test]
+fn a_raised_figure_does_not_break_a_double_spaced_paragraph() {
+    // The last line is taller for the figure raised in it, and stands a little lower than the pitch.
+    let found = blocks(
+        "BT /F2 12 Tf 72 700 Td (The committee met four times during the year and heard the reports of all) Tj ET\n\
+         BT /F2 12 Tf 72 672 Td (its working groups, which had been asked to look into the state of the old) Tj ET\n\
+         BT /F2 12 Tf 72 641 Td (buildings before the winter.) Tj ET\n\
+         BT /F2 12 Tf 72 560 Td (Roof) Tj ET\n\
+         BT /F2 12 Tf 72 532 Td (Walls) Tj ET\n\
+         BT /F2 12 Tf 72 504 Td (Floor) Tj ET\n\
+         BT /F2 12 Tf 72 476 Td (Doors) Tj ET",
+    );
+    assert!(
+        found[0].starts_with("The committee") && found[0].ends_with("the winter."),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn art_under_the_panel_of_a_text_does_not_cut_it() {
     let line = "BT /F1 10 Tf 0 g 72 700 Td (The words of this line run on over the art that lies below it) Tj ET";
     // The dark shape is hidden by the white panel drawn after it, and the line is read whole.

@@ -818,6 +818,14 @@ pub fn extract_page_in(
             .max_by_key(|((_, lead), n)| (**n, -*lead))
             .map(|((_, lead), _)| *lead as f32 / 4.0)
     };
+    // A typescript: the lines seen most often on the page stand twice their size apart or more. Its headings
+    // are spaced the same way.
+    let typescript = seen
+        .iter()
+        .filter(|(_, n)| **n >= 3)
+        .max_by_key(|((size, lead), n)| (**n, *size, -*lead))
+        .map(|((size, lead), _)| (*lead as f32 / 4.0) / (*size as f32 / 2.0))
+        .filter(|by| *by >= 1.9);
     let leader: Vec<bool> = lines
         .iter()
         .map(|l| crate::layout::leader_span(&line_text(&glyphs, &l.glyphs)).is_some())
@@ -1070,13 +1078,15 @@ pub fn extract_page_in(
                 .map(|k| prev.baseline - lines[g[k]].baseline);
             // A typescript set with double spacing has its lines further apart than that all through: the
             // usual distance on the page for lines of this size, or the distance to the lines around these
-            // two, between a long line and the one under it.
+            // two, between a long line and the one under it. Roughly so: a raised figure in a line makes it
+            // taller.
             let double = !close
                 && gap < size * 1.7
                 && leading < size * 2.8
-                && (usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.06)
-                    || before.is_some_and(|b| (leading - b).abs() <= leading * 0.06)
-                    || next_leading[li].is_some_and(|n| (leading - n).abs() <= leading * 0.06))
+                && (usual_leading(prev.size).is_some_and(|u| (leading - u).abs() <= u * 0.15)
+                    || before.is_some_and(|b| (leading - b).abs() <= leading * 0.15)
+                    || next_leading[li].is_some_and(|n| (leading - n).abs() <= leading * 0.15)
+                    || typescript.is_some_and(|by| (leading / size - by).abs() <= by * 0.15))
                 && prev.rect.width() > size * 15.0
                 && (line.rect.x0 - prev.rect.x0).abs() < size * 3.0;
             if !(overlap && similar && gap > -size * overlaps && (close || double)) {
@@ -2696,6 +2706,20 @@ fn ends_in_page_number(line: &str) -> bool {
 /// widest text block it shares horizontal space with), not of its own block: two table-of-contents entries grouped
 /// into one block have a "longest" line that still stops far short of where running text would end.
 fn mark_separate_lines(blocks: &mut [TextBlock]) {
+    // The size most of the page's text is set in.
+    let usual_size = {
+        let mut sizes: HashMap<i32, usize> = HashMap::new();
+        for b in blocks.iter() {
+            let chars: usize = b.lines.iter().map(|l| l.text.chars().count()).sum();
+            *sizes
+                .entry((b.style.font_size * 2.0).round() as i32)
+                .or_default() += chars;
+        }
+        sizes
+            .into_iter()
+            .max_by_key(|&(size, chars)| (chars, size))
+            .map_or(0.0, |(size, _)| size as f32 / 2.0)
+    };
     // Each text block with whether it reads as running text: three lines or more, of some length.
     let text: Vec<(f32, f32, bool)> = blocks
         .iter()
@@ -2736,9 +2760,37 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
         };
         let (numbers, of) = ending(ends_in_page_number);
         let (stops, _) = ending(|t| t.ends_with(['.', ';', '!', '?']));
+        // The lines of an address, of a letterhead, of a signature: each begins with a capital or a figure, as
+        // the lines of running text do not, and all are well short of the column they stand in, without being
+        // set to one measure. Not a heading, which may be set with a capital to every word.
+        let begins = |l: &TextLine| {
+            l.text
+                .trim_start_matches(|c: char| !c.is_alphanumeric())
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_uppercase() || c.is_numeric())
+        };
+        let before_last = &b.lines[..b.lines.len() - 1];
+        let one_measure = before_last.len() >= 2
+            && before_last.windows(2).all(|w| {
+                (w[0].rect.x0 - w[1].rect.x0).abs() < 1.0
+                    && (w[0].rect.x1 - w[1].rect.x1).abs() < 0.3
+            });
+        let listed = !b.style.bold
+            && b.style.font_size <= usual_size * 1.2
+            && !one_measure
+            && b.lines
+                .iter()
+                .all(|l| begins(l) && l.rect.width() < (column.1 - column.0) * 0.6)
+            && !before_last.iter().any(|l| {
+                l.text
+                    .trim_end()
+                    .ends_with(['-', crate::layout::SOFT_HYPHEN])
+            });
         b.separate_lines = crate::layout::lines_end_short(&b.lines, column.0, column.1)
             || numbers * 2 >= of
-            || (of >= 3 && stops == of);
+            || (of >= 3 && stops == of)
+            || listed;
     }
 }
 
