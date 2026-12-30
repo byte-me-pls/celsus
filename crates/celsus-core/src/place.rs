@@ -2108,32 +2108,57 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         }
     }
     // A line among paragraphs is no larger than the paragraphs came out: those of its type that did not have
-    // to go far down.
-    // Nor is any other line of their size, whatever its weight: the items of a list under a heading, the
-    // cells of a table beside the text. What was one size on the page stays one size.
-    let mut text: std::collections::BTreeMap<u32, f32> = Default::default();
+    // to go far down. Nor are the items of a list set in from them, whatever their weight and however many
+    // lines they take: a list is not larger than the text it stands in. The cells of a table and the lines
+    // of a heading are not of that text, and keep the size they found.
+    type Type = (u32, bool, bool);
+    let mut text: std::collections::BTreeMap<Type, f32> = Default::default();
+    // By size alone: the smallest, how many lines there are, and the columns.
+    let mut body: std::collections::BTreeMap<u32, (f32, usize, Vec<(f32, f32)>)> =
+        Default::default();
     for (i, nd) in nodes.iter().enumerate().take(items.len()) {
         let Some(nd) = nd.as_ref().filter(|nd| nd.kind == Kind::Running) else {
             continue;
         };
+        let s = &items[i].block.style;
         let now = scale(shapes, i);
         if now >= 0.85 {
-            let least = text.entry((nd.size0 * 4.0).round() as u32).or_insert(1.0);
+            let size = (nd.size0 * 4.0).round() as u32;
+            let least = text.entry((size, s.bold, s.italic)).or_insert(1.0);
             *least = least.min(now);
+            let (least, n, columns) = body.entry(size).or_insert((1.0, 0, Vec::new()));
+            *least = least.min(now);
+            *n += items[i].block.lines.len();
+            columns.push((nd.r.x0, nd.r.x1.max(nd.right)));
         }
     }
     for i in 0..items.len() {
-        if !shapes[i].as_ref().is_some_and(|s| s.own) || items[i].companion {
+        if !shapes[i].as_ref().is_some_and(|s| s.own) {
             continue;
         }
         let nd = nodes[i].as_ref().unwrap();
-        if nd.kind == Kind::Running {
-            continue;
-        }
-        let Some(least) = text.get(&((nd.size0 * 4.0).round() as u32)) else {
+        let s = &items[i].block.style;
+        let size = (nd.size0 * 4.0).round() as u32;
+        let least = if lines[i] {
+            text.get(&(size, s.bold, s.italic)).copied()
+        } else {
+            body.get(&size)
+                .filter(|(_, n, columns)| {
+                    *n >= 4
+                        && matches!(nd.kind, Kind::Single | Kind::Entries)
+                        && !items[i].companion
+                        && nd.align == Align::Left
+                        && columns.iter().any(|c| {
+                            nd.r.x0 > c.0 + 1.5
+                                && nd.r.x0 <= c.0 + nd.size0 * 4.0
+                                && nd.r.x1 <= c.1 + 1.5
+                        })
+                })
+                .map(|(least, _, _)| *least)
+        };
+        let Some(least) = least else {
             continue;
         };
-        let least = *least;
         let shape = shapes[i].as_mut().unwrap();
         if shape.size > nd.size0 * least + 0.01 {
             shape.size = nd.size0 * least;
