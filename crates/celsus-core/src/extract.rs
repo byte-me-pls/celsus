@@ -2760,9 +2760,9 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
         };
         let (numbers, of) = ending(ends_in_page_number);
         let (stops, _) = ending(|t| t.ends_with(['.', ';', '!', '?']));
-        // The lines of an address, of a letterhead, of a signature: each begins with a capital or a figure, as
-        // the lines of running text do not, and all are well short of the column they stand in, without being
-        // set to one measure. Not a heading, which may be set with a capital to every word.
+        // The lines of an address, of a letterhead, of a signature: three or more that each begin with a capital
+        // or a figure, as the lines of running text do not, and all well short of the column they stand in,
+        // without being set to one measure. Not a heading, which may be set with a capital to every word.
         let begins = |l: &TextLine| {
             l.text
                 .trim_start_matches(|c: char| !c.is_alphanumeric())
@@ -2776,7 +2776,8 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
                 (w[0].rect.x0 - w[1].rect.x0).abs() < 1.0
                     && (w[0].rect.x1 - w[1].rect.x1).abs() < 0.3
             });
-        let listed = !b.style.bold
+        let listed = b.lines.len() >= 3
+            && !b.style.bold
             && b.style.font_size <= usual_size * 1.2
             && !one_measure
             && b.lines

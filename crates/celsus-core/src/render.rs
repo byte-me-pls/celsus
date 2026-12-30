@@ -660,6 +660,22 @@ impl<'d> BookWriter<'d> {
             .zip(&marks)
             .map(|(e, mark)| {
                 let mark = (*mark)?;
+                // A list: its dots stand one under another. Marks side by side are the squares of a legend
+                // set in a row, and a mark alone may be anything.
+                let others = || {
+                    entries
+                        .iter()
+                        .zip(&marks)
+                        .filter(|(o, _)| o.block.id != e.block.id)
+                        .filter_map(|(o, other)| Some((o.block, (*other)?)))
+                };
+                let beside = others().any(|(o, _)| {
+                    o.rect.y0 < e.block.rect.y1 - 1.0 && o.rect.y1 > e.block.rect.y0 + 1.0
+                });
+                let under = others().any(|(_, o)| (o.x0 - mark.x0).abs() < 1.5);
+                if beside || !under {
+                    return None;
+                }
                 let edge = entries
                     .iter()
                     .zip(&marks)
@@ -691,7 +707,11 @@ impl<'d> BookWriter<'d> {
             .zip(&marks)
             .map(|(((e, shaper), &block), mark)| place::Item {
                 block,
-                mark: mark.map(|(mark, edge)| (mark.x0, edge - (block.rect.x0 - mark.x0))),
+                // No further from its mark than it was, and no further than text keeps from what is drawn.
+                mark: mark.map(|(mark, edge)| {
+                    let gap = (block.rect.x0 - mark.x1).min(block.style.font_size * 0.5);
+                    (mark.x0, edge - mark.width() - gap)
+                }),
                 text: &e.text,
                 measure: shaper,
                 companion: e.companion,
