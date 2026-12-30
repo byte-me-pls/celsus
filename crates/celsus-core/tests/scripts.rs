@@ -173,13 +173,18 @@ fn sample_pdf(text: &str) -> Vec<u8> {
 
 /// A one-page PDF that draws `content` with Helvetica as `/F1`. `more` goes into the page's dictionary.
 fn page_pdf(content: &str, more: &str) -> Vec<u8> {
+    page_pdf_in("Helvetica", content, more)
+}
+
+/// The same with another of the fonts every reader knows.
+fn page_pdf_in(font: &str, content: &str, more: &str) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R {more} >>"
         ),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} >>"),
         format!(
             "<< /Length {} >>\nstream\n{content}\nendstream",
             content.len()
@@ -282,6 +287,46 @@ fn every_script_is_written_and_read_back() {
         SAMPLES.len(),
         out_dir.display()
     );
+    assert!(written > 0, "no fonts found for any script");
+}
+
+/// A heading in bold stays heavier than the text in every writing: set in the bold of the script's font where
+/// the system has one, and otherwise with a pen around the letters of the regular.
+#[test]
+fn a_bold_heading_stays_bold_in_another_writing() {
+    let content = "BT /F1 14 Tf 72 700 Td (A History of the Ancient World) Tj ET";
+    let mut written = 0;
+    for (code, text) in SAMPLES {
+        let lang: Language = code.parse().unwrap();
+        let Some(fonts) = fonts_for(&lang, text) else {
+            continue;
+        };
+        let heavy = |font: &str| {
+            let doc = celsus_pdf::Document::load(page_pdf_in(font, content, "")).unwrap();
+            let pages = doc.pages().unwrap();
+            let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+            let block = &extracted.layout.blocks[0];
+            let translations = BTreeMap::from([(block.id.clone(), text.to_string())]);
+            let mut writer = BookWriter::new(&doc, &fonts);
+            let report = writer
+                .translate_page(&pages[0], &extracted, &translations, &lang)
+                .unwrap();
+            assert_eq!(report.replaced.len(), 1, "{code}: {:?}", report.kept);
+            let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+            let back_pages = back.pages().unwrap();
+            let read = extract_page(&back, &back_pages[0], 1).unwrap();
+            let drawn =
+                String::from_utf8_lossy(&read.content.data[&celsus_pdf::interp::Source::Page])
+                    .into_owned();
+            read.layout.blocks[0].style.bold || drawn.contains("2 Tr")
+        };
+        assert!(
+            heavy("Helvetica-Bold"),
+            "{code}: the heading lost its weight"
+        );
+        assert!(!heavy("Helvetica"), "{code}: plain text became heavy");
+        written += 1;
+    }
     assert!(written > 0, "no fonts found for any script");
 }
 

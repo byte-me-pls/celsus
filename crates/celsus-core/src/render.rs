@@ -43,6 +43,19 @@ pub struct PageReport {
     pub page: u32,
     pub replaced: Vec<BlockId>,
     pub kept: Vec<Issue>,
+    /// How each replaced block was set, in the order of `replaced`.
+    #[serde(default)]
+    pub set: Vec<SetAs>,
+}
+
+/// The type a translation was set in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct SetAs {
+    /// The size, in points.
+    pub size: f32,
+    /// Horizontal scaling of the letters, 1.0 for none.
+    pub squeeze: f32,
+    pub lines: u32,
 }
 
 /// Collects translated pages of one document and writes the result.
@@ -78,6 +91,9 @@ const MOST_PICTURE: i64 = 40_000_000;
 /// Text set smaller than it was is drawn with a pen around its letters, this wide for every point of size it
 /// lost. A typeface cut for small sizes is heavier by about as much.
 const PEN: f32 = 0.04;
+
+/// The pen that makes a regular face read as bold, as a part of the size of the text.
+const FAUX_BOLD: f32 = 0.035;
 
 impl<'d> BookWriter<'d> {
     pub fn new(doc: &'d Document, fonts: &FontSet) -> Self {
@@ -997,6 +1013,8 @@ impl<'d> BookWriter<'d> {
             if pen > 0.0 {
                 draw.push_str("2 Tr\n");
             }
+            // The width of the pen the letters are being drawn with.
+            let mut stroke = pen;
             // Words set apart inside the block may have a colour of their own.
             let mut colour = own;
             for line in &placed.lines {
@@ -1032,18 +1050,39 @@ impl<'d> BookWriter<'d> {
                     if wanted != colour && !piece.runs.is_empty() {
                         colour = wanted;
                         let c = ink(colour).join(" ");
-                        if pen > 0.0 {
-                            writeln!(draw, "{c} rg {c} RG").unwrap();
-                        } else {
-                            writeln!(draw, "{c} rg").unwrap();
-                        }
+                        writeln!(draw, "{c} rg {c} RG").unwrap();
                     }
+                    let heavy = style
+                        .checked_sub(1)
+                        .and_then(|k| b.inline.get(k))
+                        .map_or(b.style.bold, |s| s.bold);
                     for run in &piece.runs {
                         self.font_ref(run.face);
                         used_faces.insert(run.face);
-                        let font = &fonts.faces()[run.face].font;
+                        let face = &fonts.faces()[run.face];
+                        // Bold words in a writing whose font has no bold are drawn with a pen around the
+                        // letters, as heavy as a bold face is against its regular.
+                        let wanted = if heavy && !face.bold && !face.symbols {
+                            pen + size * FAUX_BOLD
+                        } else {
+                            pen
+                        };
+                        if (wanted - stroke).abs() > 0.001 {
+                            stroke = wanted;
+                            if stroke > 0.0 {
+                                let c = ink(colour).join(" ");
+                                writeln!(
+                                    draw,
+                                    "{c} RG {} w 1 j [] 0 d 2 Tr",
+                                    real(f64::from(stroke))
+                                )
+                                .unwrap();
+                            } else {
+                                draw.push_str("0 Tr\n");
+                            }
+                        }
                         let embedder = &mut self.embedders.get_mut(&run.face).unwrap().0;
-                        write_run(&mut draw, run, font, embedder, size, per_space);
+                        write_run(&mut draw, run, &face.font, embedder, size, per_space);
                     }
                 }
             }
@@ -1051,6 +1090,11 @@ impl<'d> BookWriter<'d> {
             drawn += 1;
             if !entry.companion {
                 report.replaced.push(b.id.clone());
+                report.set.push(SetAs {
+                    size,
+                    squeeze,
+                    lines: placed.lines.len() as u32,
+                });
             }
             match at {
                 Some((at, _, _)) => insertions.push(Insertion {

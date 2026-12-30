@@ -221,9 +221,11 @@ impl FontSet {
     /// The fonts to draw a block with, in order of preference: the general face closest to its style, the faces
     /// for `script`, then everything else.
     pub fn chain_for(&self, style: &TextStyle, script: Option<Script>) -> Vec<usize> {
-        let for_script = (0..self.faces.len())
+        let mut for_script = (0..self.faces.len())
             .filter(|&i| script.is_some() && self.faces[i].script == script)
             .collect::<Vec<_>>();
+        // Of the weight asked for first; otherwise in the order they were found.
+        for_script.sort_by_key(|&i| self.faces[i].bold != style.bold);
         // Chinese, Japanese and Korean fonts carry their own digits and Latin letters, designed to sit with the
         // ideographs; drawing those with a Western face in between looks patched. Other scripts mix well.
         let cjk = matches!(
@@ -385,7 +387,11 @@ impl FontSet {
                 if loaded == 2 {
                     break;
                 }
-                let Some(p) = path(file) else { continue };
+                // Android keeps one file for every weight of a face, read here as its regular.
+                let all_weights = file.replace("-Regular.", "-VF.");
+                let Some(p) = path(file).or_else(|| path(&all_weights)) else {
+                    continue;
+                };
                 let Ok(data) = std::fs::read(&p) else {
                     continue;
                 };
@@ -398,6 +404,21 @@ impl FontSet {
                 face.script = Some(script);
                 faces.push(face);
                 loaded += 1;
+                // Its bold, where the system has one, for the headings.
+                let bold = bold_file(file).and_then(|f| path(&f)).and_then(|p| {
+                    let font = TrueType::parse_shared(Arc::new(std::fs::read(&p).ok()?), 0).ok()?;
+                    Some(FontFace::from_font(
+                        p.display().to_string(),
+                        font,
+                        *family,
+                        true,
+                        false,
+                    ))
+                });
+                if let Some(mut face) = bold {
+                    face.script = Some(script);
+                    faces.push(face);
+                }
             }
         }
         // The numbers in circles that point from a listing to its notes, the signs of keys, arrows: few text
@@ -422,6 +443,29 @@ impl FontSet {
             ..Default::default()
         }
     }
+}
+
+/// The file a font's bold is kept in, going by the name of its regular: `NotoSansBengali-Bold.ttf`,
+/// `msyhbd.ttc`. `None` for a font that comes without one, or whose bold is named some other way.
+fn bold_file(regular: &str) -> Option<String> {
+    if let Some((stem, ext)) = regular.rsplit_once("-Regular.") {
+        return Some(format!("{stem}-Bold.{ext}"));
+    }
+    let named = match regular {
+        "msyh.ttc" => "msyhbd.ttc",
+        "msjh.ttc" => "msjhbd.ttc",
+        "segoeui.ttf" => "segoeuib.ttf",
+        "tahoma.ttf" => "tahomabd.ttf",
+        "Nirmala.ttf" => "NirmalaB.ttf",
+        "LeelawUI.ttf" => "LeelaUIb.ttf",
+        "ebrima.ttf" => "ebrimabd.ttf",
+        "malgun.ttf" => "malgunbd.ttf",
+        "YuGothR.ttc" => "YuGothB.ttc",
+        "meiryo.ttc" => "meiryob.ttc",
+        "NanumGothic.ttf" => "NanumGothicBold.ttf",
+        _ => return None,
+    };
+    Some(named.to_owned())
 }
 
 /// The feature that asks a font for its lining figures.

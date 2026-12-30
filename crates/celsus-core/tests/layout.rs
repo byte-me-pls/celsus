@@ -162,6 +162,19 @@ fn a_word_in_another_type_stays_in_its_line() {
 }
 
 #[test]
+fn a_raised_ending_five_sixths_the_size_belongs_to_its_line() {
+    // What a browser prints for 1<sup>st</sup>: the letters raised, and five sixths the size of the text, or a hair more
+    // once the sizes have been rounded.
+    let found = blocks(
+        "BT /F1 12 Tf 72 700 Td (The lease runs from the 1) Tj ET\n\
+         BT /F1 10.02 Tf 206.8 704.2 Td (st) Tj ET\n\
+         BT /F1 12 Tf 215.2 700 Td ( of April for three years) Tj ET",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("of April for three years"), "{found:?}");
+}
+
+#[test]
 fn art_under_the_panel_of_a_text_does_not_cut_it() {
     let line = "BT /F1 10 Tf 0 g 72 700 Td (The words of this line run on over the art that lies below it) Tj ET";
     // The dark shape is hidden by the white panel drawn after it, and the line is read whole.
