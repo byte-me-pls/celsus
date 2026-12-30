@@ -302,6 +302,29 @@ fn a_label_of_two_lines_centred_over_its_column_is_one_text() {
 }
 
 #[test]
+fn roman_at_the_end_of_a_name_is_the_upright_cut_not_a_face_with_serifs() {
+    // A page with one line in each of three faces, named as the upright cuts of type families are.
+    let serif = |name: &str| {
+        let content = "BT /F1 12 Tf 72 700 Td (The upright cut of a family) Tj ET";
+        let pdf = String::from_utf8(page(content))
+            .unwrap()
+            .replace("/BaseFont /Helvetica ", &format!("/BaseFont /{name} "));
+        // The file is read without its table of objects, which the longer name put out of place.
+        let pdf = pdf[..pdf.find("xref\n").unwrap()].as_bytes().to_vec();
+        let doc = celsus_pdf::Document::load(pdf).unwrap();
+        let pages = doc.pages().unwrap();
+        extract_page(&doc, &pages[0], 1).unwrap().layout.blocks[0]
+            .style
+            .serif
+    };
+    assert!(!serif("MetaPlusBook-Roman"));
+    assert!(!serif("HelveticaNeue-Roman"));
+    assert!(serif("Times-Roman"));
+    assert!(serif("NewCenturySchlbk-Roman"));
+    assert!(serif("TimesNewRomanPSMT"));
+}
+
+#[test]
 fn a_label_leaves_fewer_chinese_characters_than_it_has_letters() {
     use celsus_core::pipeline::room;
     let doc = celsus_pdf::Document::load(page(

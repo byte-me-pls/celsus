@@ -237,6 +237,9 @@ struct GState {
     line_width: f64,
     fill_components: usize,
     stroke_components: usize,
+    /// What the spot ink of the current colour space looks like, where the file says so.
+    fill_tint: Option<Rc<Tint>>,
+    stroke_tint: Option<Rc<Tint>>,
     font: Option<(Rc<Font>, Vec<u8>)>,
     font_size: f64,
     char_spacing: f64,
@@ -258,6 +261,8 @@ impl Default for GState {
             line_width: 1.0,
             fill_components: 1,
             stroke_components: 1,
+            fill_tint: None,
+            stroke_tint: None,
             font: None,
             font_size: 0.0,
             char_spacing: 0.0,
@@ -350,7 +355,191 @@ fn to_rgb(values: &[f64]) -> [u8; 3] {
     }
 }
 
+/// What a spot ink looks like at each strength: the colours its space gives for tints at even steps from none
+/// to full, in gray, RGB or CMYK. Between two steps the colour runs straight from one to the other.
+struct Tint {
+    stops: Vec<Vec<f64>>,
+}
+
+impl Tint {
+    fn at(&self, tint: f64) -> [u8; 3] {
+        let last = self.stops.len() - 1;
+        let at = tint.clamp(0.0, 1.0) * last as f64;
+        let k = (at.floor() as usize).min(last.saturating_sub(1));
+        let (a, b) = (&self.stops[k], &self.stops[(k + 1).min(last)]);
+        let part = at - k as f64;
+        let mixed: Vec<f64> = a.iter().zip(b).map(|(a, b)| a + (b - a) * part).collect();
+        to_rgb(&mixed)
+    }
+}
+
+/// The steps a tint is worked out at where its function is not made of straight lines.
+const TINT_STEPS: usize = 16;
+
+/// A function of the calculator kind, `{ dup 0.5 mul exch ... }`, worked out for one tint. Only the operators
+/// that the makers of such files write for an ink: anything else, and the ink is not known.
+fn calculate(program: &str, tint: f64) -> Option<Vec<f64>> {
+    let mut stack = vec![tint];
+    for word in program
+        .split(|c: char| c.is_whitespace() || c == '{' || c == '}')
+        .filter(|w| !w.is_empty())
+    {
+        if let Ok(n) = word.parse::<f64>() {
+            stack.push(n);
+            continue;
+        }
+        let mut pop = || stack.pop();
+        match word {
+            "dup" => {
+                let a = pop()?;
+                stack.extend([a, a]);
+            }
+            "pop" => {
+                pop()?;
+            }
+            "exch" => {
+                let (b, a) = (pop()?, pop()?);
+                stack.extend([b, a]);
+            }
+            "neg" | "abs" => {
+                let a = pop()?;
+                stack.push(if word == "neg" { -a } else { a.abs() });
+            }
+            "add" | "sub" | "mul" | "div" => {
+                let (b, a) = (pop()?, pop()?);
+                stack.push(match word {
+                    "add" => a + b,
+                    "sub" => a - b,
+                    "mul" => a * b,
+                    _ if b != 0.0 => a / b,
+                    _ => return None,
+                });
+            }
+            "index" => {
+                let n = pop()? as usize;
+                let at = stack.len().checked_sub(n + 1)?;
+                stack.push(stack[at]);
+            }
+            "copy" => {
+                let n = pop()? as usize;
+                let from = stack.len().checked_sub(n)?;
+                stack.extend_from_within(from..);
+            }
+            "roll" => {
+                let (by, n) = (pop()? as i64, pop()? as usize);
+                let from = stack.len().checked_sub(n)?;
+                if n > 0 {
+                    stack[from..].rotate_right(by.rem_euclid(n as i64) as usize);
+                }
+            }
+            _ => return None,
+        }
+        if stack.len() > 64 {
+            return None;
+        }
+    }
+    Some(stack)
+}
+
 impl Interpreter<'_> {
+    /// What the ink of the Separation space `name` looks like, where its function is one this reads: samples,
+    /// a power of the tint, or a short calculation.
+    fn tint(&self, resources: &Dict, name: &[u8]) -> Option<Tint> {
+        let spaces = self.doc.get_in(resources, "ColorSpace")?;
+        let space = self
+            .doc
+            .resolve(get(spaces.as_dict()?, &String::from_utf8_lossy(name))?)
+            .ok()?;
+        let space = space.as_array()?;
+        if space.first()?.as_name()? != b"Separation" {
+            return None;
+        }
+        let alternate = self.doc.resolve(space.get(2)?).ok()?;
+        let outputs = match alternate.as_ref() {
+            Object::Name(n) => match n.as_slice() {
+                b"DeviceGray" => 1,
+                b"DeviceRGB" => 3,
+                b"DeviceCMYK" => 4,
+                _ => return None,
+            },
+            Object::Array(a) if a.first().and_then(Object::as_name) == Some(b"ICCBased") => {
+                let profile = self.doc.resolve(a.get(1)?).ok()?;
+                get(profile.as_dict()?, "N")?.as_i64()? as usize
+            }
+            _ => return None,
+        };
+        if !matches!(outputs, 1 | 3 | 4) {
+            return None;
+        }
+        let function = self.doc.resolve(space.get(3)?).ok()?;
+        let dict = function.as_dict()?;
+        let list = |key: &str| self.doc.get_in(dict, key).and_then(|o| numbers(&o));
+        let stops: Vec<Vec<f64>> = match get(dict, "FunctionType")?.as_i64()? {
+            0 => {
+                let stream = function.as_stream()?;
+                let size = *list("Size")?.first()? as usize;
+                let bytes = match get(dict, "BitsPerSample")?.as_i64()? {
+                    8 => 1,
+                    16 => 2,
+                    _ => return None,
+                };
+                let range = list("Range")?;
+                let decode = list("Decode").unwrap_or_else(|| range.clone());
+                let data = self.doc.stream_data(stream).ok()?;
+                if list("Size")?.len() != 1
+                    || size < 2
+                    || decode.len() < outputs * 2
+                    || data.len() < size * outputs * bytes
+                {
+                    return None;
+                }
+                let full = if bytes == 1 { 255.0 } else { 65535.0 };
+                data.chunks(outputs * bytes)
+                    .take(size)
+                    .map(|sample| {
+                        sample
+                            .chunks(bytes)
+                            .enumerate()
+                            .map(|(k, b)| {
+                                let v = b.iter().fold(0u32, |v, &b| v << 8 | b as u32) as f64;
+                                decode[k * 2] + (decode[k * 2 + 1] - decode[k * 2]) * v / full
+                            })
+                            .collect()
+                    })
+                    .collect()
+            }
+            2 => {
+                let from = list("C0").unwrap_or_else(|| vec![0.0]);
+                let to = list("C1").unwrap_or_else(|| vec![1.0]);
+                let power = get(dict, "N")?.as_f64()?;
+                if from.len() != outputs || to.len() != outputs {
+                    return None;
+                }
+                (0..=TINT_STEPS)
+                    .map(|k| {
+                        let part = (k as f64 / TINT_STEPS as f64).powf(power);
+                        from.iter()
+                            .zip(&to)
+                            .map(|(a, b)| a + (b - a) * part)
+                            .collect()
+                    })
+                    .collect()
+            }
+            4 => {
+                let data = self.doc.stream_data(function.as_stream()?).ok()?;
+                let program = String::from_utf8_lossy(&data);
+                (0..=TINT_STEPS)
+                    .map(|k| {
+                        calculate(&program, k as f64 / TINT_STEPS as f64)
+                            .filter(|out| out.len() == outputs)
+                    })
+                    .collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        Some(Tint { stops })
+    }
+
     fn colorspace_components(&self, resources: &Dict, name: &[u8]) -> usize {
         self.colorspace_named(resources, name, 0)
     }
@@ -480,12 +669,18 @@ impl Interpreter<'_> {
                         .first()
                         .and_then(Object::as_name)
                         .map_or(1, |n| self.colorspace_components(resources, n));
-                    // Every colour space starts at black (gray 0, CMYK 0 0 0 1, full ink).
-                    let black = [0, 0, 0];
+                    let tint = o
+                        .first()
+                        .and_then(Object::as_name)
+                        .filter(|_| (TINT..OTHER).contains(&n))
+                        .and_then(|name| self.tint(resources, name))
+                        .map(Rc::new);
+                    // Every colour space starts at black (gray 0, CMYK 0 0 0 1), or at the full ink.
+                    let first = tint.as_ref().map_or([0, 0, 0], |t| t.at(1.0));
                     if op.operator == b"cs" {
-                        (gs.fill, gs.fill_components) = (black, n);
+                        (gs.fill, gs.fill_components, gs.fill_tint) = (first, n, tint);
                     } else {
-                        (gs.stroke, gs.stroke_components) = (black, n);
+                        (gs.stroke, gs.stroke_components, gs.stroke_tint) = (first, n, tint);
                     }
                 }
                 b"sc" | b"scn" | b"SC" | b"SCN" => {
@@ -499,9 +694,13 @@ impl Interpreter<'_> {
                     let rgb = if n >= OTHER {
                         Some([0, 0, 0])
                     } else if n >= TINT {
-                        // Approximate spot inks as black at the strongest tint.
+                        let tint = if fill { &gs.fill_tint } else { &gs.stroke_tint };
+                        // An ink the file does not describe is taken for black, at its strongest tint.
                         let ink = values.iter().copied().fold(0.0f64, f64::max);
-                        Some(to_rgb(&[1.0 - ink]))
+                        Some(match (tint, values.as_slice()) {
+                            (Some(tint), [one]) => tint.at(*one),
+                            _ => to_rgb(&[1.0 - ink]),
+                        })
                     } else if values.len() >= n && matches!(n, 1 | 3 | 4) {
                         Some(to_rgb(&values[..n]))
                     } else {
@@ -975,6 +1174,64 @@ mod tests {
             text: text.into(),
             bounds: [x0, y0, x1, y1],
         }
+    }
+
+    /// The colours of three squares, each filled with the spot ink `/Ink` at the tints 1, 0.5 and 0, on a page
+    /// whose ink has the given function (object 5).
+    fn ink(function: &str) -> Vec<[u8; 3]> {
+        let draw = "/Ink cs 1 scn 0 0 9 9 re f 0.5 scn 20 0 9 9 re f 0 scn 40 0 9 9 re f";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /ColorSpace << /Ink [/Separation /Green /DeviceCMYK 5 0 R] >> >> >>"
+                .to_owned(),
+            format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()),
+            function.to_owned(),
+        ];
+        let mut pdf = b"%PDF-1.7\n".to_vec();
+        for (n, body) in objects.iter().enumerate() {
+            pdf.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+            // The samples of a function are bytes, not text.
+            pdf.extend(body.chars().map(|c| c as u8));
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+        let doc = Document::load(pdf).unwrap();
+        let pages = doc.pages().unwrap();
+        let content = interpret(&doc, &pages[0]).unwrap();
+        content.paths.iter().map(|p| p.fill).collect()
+    }
+
+    #[test]
+    fn a_spot_ink_has_the_colour_its_space_gives_it() {
+        // A green: at full strength 45% cyan, all the yellow and 24% black. Half of it at half, and none of it
+        // is the paper.
+        let green = [[107, 194, 0], [174, 224, 112], [255, 255, 255]];
+        let near = |found: &[[u8; 3]]| {
+            found.len() == 3
+                && found
+                    .iter()
+                    .zip(&green)
+                    .all(|(a, b)| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1))
+        };
+        // Given as samples, as a power of the tint, and as a calculation.
+        let sampled = ink(
+            "<< /FunctionType 0 /Domain [0 1] /Size [2] /BitsPerSample 8 /Range [0 1 0 1 0 1 0 1] /Length 8 >>\n\
+             stream\n\0\0\0\0\x73\0\u{ff}\x3d\nendstream",
+        );
+        assert!(near(&sampled), "{sampled:?}");
+        let power =
+            ink("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0.451 0 1 0.239] /N 1 >>");
+        assert!(near(&power), "{power:?}");
+        let program = "{ dup 0.451 mul exch 0 exch dup 0.239 mul }";
+        let calculated = ink(&format!(
+            "<< /FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Length {} >>\nstream\n{program}\nendstream",
+            program.len()
+        ));
+        assert!(near(&calculated), "{calculated:?}");
+        // An ink whose function is not one of these is taken for black, as strong as its tint.
+        let unknown = ink("<< /FunctionType 3 /Domain [0 1] >>");
+        assert_eq!(unknown, [[0, 0, 0], [128, 128, 128], [255, 255, 255]]);
     }
 
     #[test]

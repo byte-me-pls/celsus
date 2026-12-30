@@ -198,6 +198,12 @@ impl Font {
             || ["courier", "mono", "consol", "menlo", "typewriter"]
                 .iter()
                 .any(|k| lower.contains(k));
+        // "Roman" at the end of a name is the upright cut of a face, with serifs or without them
+        // (HelveticaNeue-Roman): only elsewhere in a name does it tell of serifs.
+        let family = lower
+            .strip_suffix("-roman")
+            .or_else(|| lower.strip_suffix(",roman"))
+            .unwrap_or(&lower);
         self.serif = flags & 2 != 0
             || [
                 "times",
@@ -208,6 +214,9 @@ impl Font {
                 "palatino",
                 "caslon",
                 "baskerville",
+                "schlbk",
+                "schoolbook",
+                "dutch8",
                 "roman",
                 // Chinese, Japanese and Korean faces with serifs: Song, Ming, Mincho, Kai, Batang.
                 "simsun",
@@ -219,7 +228,7 @@ impl Font {
                 "myungjo",
             ]
             .iter()
-            .any(|k| lower.contains(k) && !lower.contains("sans"));
+            .any(|k| family.contains(k) && !lower.contains("sans"));
         // The slanted cuts of these faces have names of their own: one that carries the upright name is upright,
         // whatever angle the program that made the file wrote down for it.
         let upright = is_upright_standard(&lower);
