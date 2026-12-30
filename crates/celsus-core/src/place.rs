@@ -40,6 +40,36 @@ pub struct Item<'a> {
     /// The translation stays within the box of its original, no wider and no lower: the ground past it is not
     /// the ground it stands on.
     pub boxed: bool,
+    /// The mark drawn before the first line (see [`mark_beside`]) that the caller draws behind the block
+    /// instead, for a language read the other way: the lines end short of the block's edge by the room the
+    /// mark took before it.
+    pub mark: Option<Rect>,
+}
+
+/// The mark drawn before the first line of `block` or after it, among the things `drawn` on the page: the dot
+/// of a list, a box to tick. Small, level with the line, and no further from it than a few letters.
+pub fn mark_beside<'r>(
+    block: &TextBlock,
+    drawn: impl IntoIterator<Item = &'r Rect>,
+) -> Option<Rect> {
+    let (r, size, first) = (&block.rect, block.style.font_size, block.lines.first()?);
+    drawn.into_iter().copied().find(|o| {
+        let middle = (o.y0 + o.y1) / 2.0;
+        let gap = (r.x0 - o.x1).max(o.x0 - r.x1);
+        o.width() > 0.5
+            && o.height() > 0.5
+            && o.width() <= size * 1.6
+            && o.height() <= size * 1.3
+            && middle > first.baseline - size * 0.95
+            && middle < first.baseline + size * 0.3
+            && gap > -0.5
+            && gap < size * 3.0
+    })
+}
+
+/// Whether the letters of `block` are mostly ones read from right to left; `None` where it has no letters.
+pub fn reads_from_the_right(block: &TextBlock) -> Option<bool> {
+    reads_rtl(block)
 }
 
 /// Whether the translation of `block` opens with a large initial again.
@@ -846,6 +876,11 @@ fn build(
                 (r.x0 - grow, r.x1 + grow)
             }
         };
+        // A mark that goes behind the block takes there the room it had before it.
+        let right = match it.mark {
+            Some(mark) if align == Align::Right => right.min(r.x1 - (r.x0 - mark.x0)),
+            _ => right,
+        };
         let span = (left.min(r.x0), right.max(r.x1));
 
         // The floor: the first thing below that does not move.
@@ -933,23 +968,8 @@ fn build(
             .any(|f| block_of.get(&f.id).copied() == ride && same_row(f, b));
         // So is a mark drawn before its first line or after it: the dot of a list, a box to tick. It is not
         // text and stays where it is, and the line stays with it.
-        let first = &b.lines[0];
-        let marks = |o: &Rect| {
-            let middle = (o.y0 + o.y1) / 2.0;
-            let gap = (r.x0 - o.x1).max(o.x0 - r.x1);
-            o.width() > 0.5
-                && o.height() > 0.5
-                && o.width() <= size0 * 1.6
-                && o.height() <= size0 * 1.3
-                && middle > first.baseline - size0 * 0.95
-                && middle < first.baseline + size0 * 0.3
-                && gap > -0.5
-                && gap < size0 * 3.0
-        };
-        anchored |= obstacles
-            .iter()
-            .chain(bodies.iter().map(|body| &body.rect))
-            .any(marks);
+        let drawn = obstacles.iter().chain(bodies.iter().map(|body| &body.rect));
+        anchored |= mark_beside(b, drawn).is_some();
         // A block that has to stay in its place does not go lower than its original did. It may still take the
         // empty room beside it, as any heading may.
         if state.restrict[i] >= 2 || it.confined || it.boxed {
@@ -2312,6 +2332,7 @@ mod tests {
                 initial: None,
                 confined: false,
                 boxed: false,
+                mark: None,
             })
             .collect();
         solve(layout, &[], &items, false)
@@ -2388,6 +2409,7 @@ mod tests {
                     initial: None,
                     confined: false,
                     boxed: false,
+                    mark: None,
                 })
                 .collect();
             solve(&layout, marks, &items, false)
@@ -2491,6 +2513,7 @@ mod tests {
                 initial: None,
                 confined: false,
                 boxed: false,
+                mark: None,
             })
             .collect();
         for (rtl, edge) in [(true, 150.0), (false, 50.0)] {
@@ -2531,6 +2554,7 @@ mod tests {
             initial: None,
             confined: false,
             boxed: false,
+            mark: None,
         }];
         let out = solve(&layout, &obstacles, &items, false);
         let p = out[0].as_ref().expect("translated, not kept");
@@ -2578,6 +2602,7 @@ mod tests {
             initial: None,
             confined: false,
             boxed: false,
+            mark: None,
         }];
         let out = solve(&layout, &obstacles, &items, false);
         let p = out[0].as_ref().expect("translated, not kept");
@@ -2613,6 +2638,7 @@ mod tests {
             initial: None,
             confined: false,
             boxed: false,
+            mark: None,
         }];
         let out = solve(&layout, &[rule], &items, false);
         let p = out[0].as_ref().unwrap();
@@ -2678,6 +2704,7 @@ mod tests {
                 initial: None,
                 confined: false,
                 boxed: false,
+                mark: None,
             })
             .collect();
         let obstacles: Vec<Rect> = bodies.iter().map(|b| b.rect).collect();

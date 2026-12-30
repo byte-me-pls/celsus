@@ -618,6 +618,28 @@ impl<'d> BookWriter<'d> {
                     bodies,
                 )
             });
+        // In a language read from right to left, the dot before an item of a list stands at its right: where
+        // the paper around it is of one colour it is painted over and drawn again behind the item, where the
+        // lines now begin. Not on a page whose columns or tables are drawn in other places themselves.
+        let marks: Vec<Option<Rect>> = entries
+            .iter()
+            .map(|e| {
+                let b = e.block;
+                if !rtl || plan.is_some() || !tables.is_empty() || e.companion {
+                    return None;
+                }
+                if place::reads_from_the_right(b) != Some(false) {
+                    return None;
+                }
+                place::mark_beside(b, obstacles.iter().chain(&found))
+                    .filter(|m| m.x1 <= b.rect.x0 + 0.5)
+                    .filter(|m| {
+                        picture
+                            .as_ref()
+                            .is_some_and(|p| p.paper_around(m).is_some())
+                    })
+            })
+            .collect();
         // The items to place, for the blocks where they stand and the bodies around them.
         macro_rules! items_of {
             ($blocks:expr, $bodies:expr) => {
@@ -625,8 +647,10 @@ impl<'d> BookWriter<'d> {
             .iter()
             .zip(&shapers)
             .zip($blocks.iter())
-            .map(|((e, shaper), &block)| place::Item {
+            .zip(&marks)
+            .map(|(((e, shaper), &block), mark)| place::Item {
                 block,
+                mark: *mark,
                 text: &e.text,
                 measure: shaper,
                 companion: e.companion,
@@ -1412,6 +1436,59 @@ impl<'d> BookWriter<'d> {
         }
         if !whites.is_empty() {
             stream.extend_from_slice(format!("q\n{whites}Q\n").as_bytes());
+        }
+        // The marks that change sides: each painted over where it was, and the page's content once more, moved
+        // sideways, of which only what shows through their new places.
+        let turned: Vec<(Rect, f32, [u8; 3])> = entries
+            .iter()
+            .zip(&marks)
+            .zip(&placed)
+            .zip(&solved.carried)
+            .filter(|((_, placed), carried)| placed.is_some() && carried.abs() < 0.3)
+            .filter_map(|(((e, mark), _), _)| {
+                let mark = (*mark)?;
+                let paper = picture.as_ref()?.paper_around(&mark)?;
+                let was = Rect {
+                    x0: mark.x0 - 0.7,
+                    y0: mark.y0 - 0.7,
+                    x1: mark.x1 + 0.7,
+                    y1: mark.y1 + 0.7,
+                };
+                Some((was, e.block.rect.x1 - mark.x1, paper))
+            })
+            .collect();
+        if !turned.is_empty() {
+            let own = edit(content, &removals, &[])
+                .remove(&Source::Page)
+                .or_else(|| extracted.content.data.get(&Source::Page).cloned())
+                .unwrap_or_default();
+            let re = |r: &Rect, dx: f32| {
+                format!(
+                    "{} {} {} {} re",
+                    real(cx0 + f64::from(r.x0 + dx)),
+                    real(cy1 - f64::from(r.y1)),
+                    real(f64::from(r.x1 - r.x0)),
+                    real(f64::from(r.y1 - r.y0))
+                )
+            };
+            for (was, _, paper) in &turned {
+                let colour = paper.map(|v| real(f64::from(v) / 255.0)).join(" ");
+                stream
+                    .extend_from_slice(format!("q {colour} rg {} f Q\n", re(was, 0.0)).as_bytes());
+            }
+            let mut distances: Vec<f32> = turned.iter().map(|(_, dx, _)| *dx).collect();
+            distances.sort_by(f32::total_cmp);
+            distances.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+            for dx in distances {
+                let mut lead = String::from("q\n");
+                for (was, _, _) in turned.iter().filter(|(_, by, _)| (by - dx).abs() < 0.01) {
+                    writeln!(lead, "{}", re(was, dx)).unwrap();
+                }
+                writeln!(lead, "W n\n1 0 0 1 {} 0 cm", real(f64::from(dx))).unwrap();
+                stream.extend_from_slice(lead.as_bytes());
+                moved(&mut self.saver, &mut stream, &own);
+                stream.extend_from_slice(b"Q\n");
+            }
         }
         // Then each body in its new place: the page's content once more, moved down, and of it only what shows
         // through the new places of the bodies that went this far.

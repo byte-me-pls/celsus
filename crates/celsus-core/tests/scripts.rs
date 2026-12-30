@@ -330,6 +330,65 @@ fn a_bold_heading_stays_bold_in_another_writing() {
     assert!(written > 0, "no fonts found for any script");
 }
 
+/// The dot drawn before an item of a list stands behind it in a language read from right to left: where the
+/// lines now begin.
+#[test]
+fn the_dot_of_an_item_changes_sides_with_the_writing() {
+    let ar: Language = "ar".parse().unwrap();
+    let text = SAMPLES.iter().find(|(code, _)| *code == "ar").unwrap().1;
+    let Some(fonts) = fonts_for(&ar, text) else {
+        return;
+    };
+    let fr: Language = "fr".parse().unwrap();
+    let item = "Le premier point de la liste, avec une puce devant";
+    let Some(latin) = fonts_for(&fr, item) else {
+        return;
+    };
+    // A black dot, then the item. The page is first written in a font of its own, as the pages of a book
+    // are: the engine looks at the page as it is drawn, and a font that is only named is not drawn everywhere.
+    let content = "0 g 60 702 4 4 re f\n\
+                   BT /F1 12 Tf 72 700 Td (The first item of a list, with a dot drawn before it) Tj ET";
+    let first = celsus_pdf::Document::load(page_pdf(content, "")).unwrap();
+    let first_pages = first.pages().unwrap();
+    let extracted = extract_page(&first, &first_pages[0], 1).unwrap();
+    let translations = BTreeMap::from([(extracted.layout.blocks[0].id.clone(), item.to_string())]);
+    let mut writer = BookWriter::new(&first, &latin);
+    writer
+        .translate_page(&first_pages[0], &extracted, &translations, &fr)
+        .unwrap();
+
+    let doc = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let block = &extracted.layout.blocks[0];
+    let edge = block.rect.x1;
+    let translations = BTreeMap::from([(block.id.clone(), text.to_string())]);
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let report = writer
+        .translate_page(&pages[0], &extracted, &translations, &ar)
+        .unwrap();
+    assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
+
+    let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let back_pages = back.pages().unwrap();
+    let read = extract_page(&back, &back_pages[0], 1).unwrap();
+    let dots: Vec<[f32; 4]> = read
+        .content
+        .paths
+        .iter()
+        .filter(|p| p.filled && p.fill == [0, 0, 0])
+        .map(|p| p.bounds)
+        .collect();
+    // Seen once more at the end of where the line was; the one before the line is under white paint.
+    assert!(
+        dots.iter().any(|d| (d[2] - edge).abs() < 1.0),
+        "{dots:?}, the line ended at {edge}"
+    );
+    let line = &read.layout.blocks[0];
+    assert!(line.rect.x1 < edge - 4.0, "{:?}", line.rect);
+    assert!(line.rect.x1 > edge - 16.0, "{:?}", line.rect);
+}
+
 /// Two columns under a headline, with a row of figures and a link in the left one.
 fn two_column_pdf() -> Vec<u8> {
     let mut content = String::from(
