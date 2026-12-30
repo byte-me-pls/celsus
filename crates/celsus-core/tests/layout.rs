@@ -1126,3 +1126,30 @@ fn upright_letters_leaned_over_by_the_text_matrix_are_italics() {
         "BT /F1 12 Tf 1 0 0 1 72 700 Tm (Upright words) Tj ET"
     ));
 }
+
+#[test]
+fn text_of_a_font_that_draws_another_script_is_left_as_it_is() {
+    // A page of a Hindi schoolbook set in a font from before Unicode: the letters of Devanagari under the
+    // codes of Latin ones, and nothing in the font to say so. What is read off it is no text to translate.
+    let content = "BT /F1 11 Tf 72 720 Td (ekuo Hkwxksy osQ ewy fl¼kar dh ;g iqLrd ^HkkSfrd Hkwxksy osQ ewy fl¼kar* osQ lkFk) Tj ET\n\
+                   BT /F1 11 Tf 72 706 Td (i<+h tkuh pkfg,A bl iqLrd esa ekuo vkSj mlosQ i;kZoj.k osQ chp osQ laca/ksa dks) Tj ET\n\
+                   BT /F1 11 Tf 72 692 Td (le>us dk iz;kl fd;k x;k gSA izR;sd vè;k; osQ var esa vH;kl fn, x, gSa ftuls) Tj ET\n\
+                   BT /F1 11 Tf 72 678 Td (fo|kFkhZ viuh le> dks ij[k ldrs gSa vkSj u, iz'uksa ij fopkj dj ldrs gSaA) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert!(
+        extracted.layout.blocks.iter().all(|b| b.protected),
+        "{:?}",
+        blocks(content)
+    );
+    // The same lines in words are a paragraph to translate.
+    let content = "BT /F1 11 Tf 72 720 Td (This book on the principles of human geography is to be read together with the) Tj ET\n\
+                   BT /F1 11 Tf 72 706 Td (book on physical geography. It tries to explain how people and the places they) Tj ET\n\
+                   BT /F1 11 Tf 72 692 Td (live in belong together, and at the end of each chapter there are exercises by) Tj ET\n\
+                   BT /F1 11 Tf 72 678 Td (which students can test what they have understood and think about new questions.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert!(extracted.layout.blocks.iter().all(|b| !b.protected));
+}

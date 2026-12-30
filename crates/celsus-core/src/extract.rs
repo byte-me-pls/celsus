@@ -4,6 +4,7 @@
 //! walls: text on two sides of a table rule, or inside two different diagram boxes, never ends up in one block.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use celsus_pdf::interp::{self, PageContent};
 use celsus_pdf::{Document, Page};
@@ -949,6 +950,21 @@ pub fn extract_page_in(
         .iter()
         .map(|l| spelled_out(&line_text(&glyphs, &l.glyphs)))
         .collect();
+    // A font from before Unicode draws another script, Devanagari or Bengali, under the codes of Latin
+    // letters, and says nothing of it. What is read off it is no text anybody could translate ("ys[kk'kkL=k"),
+    // so it stays on the page as it is.
+    let unread = unread_fonts(&content, &glyphs, &lines);
+    let unread: Vec<bool> = lines
+        .iter()
+        .map(|l| {
+            let ink = l.glyphs.iter().filter(|&&i| !glyphs[i].space);
+            let (all, bad) = ink.fold((0, 0), |(all, bad), &i| {
+                let font = Rc::as_ptr(&content.runs[glyphs[i].at.run].font);
+                (all + 1, bad + usize::from(unread.contains(&font)))
+            });
+            bad * 2 > all
+        })
+        .collect();
     let spelled: Vec<bool> = (0..lines.len())
         .map(|i| match spelled[i] {
             Spelled::No => false,
@@ -1367,7 +1383,8 @@ pub fn extract_page_in(
             || looks_like_code(&source)
             || looks_like_formula(&source)
             || text_lines.iter().all(|l| is_roman_numeral(l.text.trim()))
-            || group.iter().all(|&li| spelled[li]);
+            || group.iter().all(|&li| spelled[li])
+            || group.iter().all(|&li| unread[li]);
         // Text that stays as it is has no use for the styles inside it. Nor has text with such tags of its
         // own: nobody could tell the two apart afterwards.
         if protected
@@ -1682,6 +1699,61 @@ enum Spelled {
     No,
     Letters,
     Codes,
+}
+
+/// The fonts of the page whose text is not words: fonts that do not say what their letters are, where a
+/// quarter of what reads as Latin words could be none ("osQ", "fl¼kar", "wdb¨vÝ").
+fn unread_fonts(
+    content: &interp::PageContent,
+    glyphs: &[G],
+    lines: &[Line],
+) -> Vec<*const celsus_pdf::font::Font> {
+    let mut words: HashMap<*const celsus_pdf::font::Font, (usize, usize)> = HashMap::new();
+    for line in lines {
+        let ink: Vec<&G> = line.glyphs.iter().map(|&i| &glyphs[i]).collect();
+        for word in ink.split(|g| g.space) {
+            let Some(first) = word.first() else { continue };
+            let font = &content.runs[first.at.run].font;
+            if font.names_its_letters()
+                || word
+                    .iter()
+                    .any(|g| !Rc::ptr_eq(&content.runs[g.at.run].font, font))
+            {
+                continue;
+            }
+            let text: String = word.iter().map(|g| g.text.as_str()).collect();
+            if let Some(word) = latin_word(&text) {
+                let n = words.entry(Rc::as_ptr(font)).or_default();
+                n.0 += 1;
+                n.1 += usize::from(!word);
+            }
+        }
+    }
+    words
+        .into_iter()
+        .filter(|&(_, (all, odd))| all >= 20 && odd * 4 >= all)
+        .map(|(font, _)| font)
+        .collect()
+}
+
+/// Whether `text` could be a word written in Latin letters; nothing where it has no such letters to tell by.
+/// A capital after a small letter, or a sign inside it that no word carries, says it is none.
+fn latin_word(text: &str) -> Option<bool> {
+    let letter = |c: char| c.is_alphabetic() || c.is_ascii_digit();
+    let chars: Vec<char> = text.trim_matches(|c| !letter(c)).chars().collect();
+    if chars.len() < 2
+        || !chars.iter().any(|c| c.is_alphabetic())
+        || chars.iter().any(|&c| c.is_alphabetic() && c > '\u{24F}')
+    {
+        return None;
+    }
+    let odd = chars
+        .windows(2)
+        .any(|p| p[0].is_lowercase() && p[1].is_uppercase())
+        || chars
+            .iter()
+            .any(|&c| !letter(c) && !"-'’./,:@_".contains(c));
+    Some(!odd)
 }
 
 /// Single letters with spaces between them, or a row of two-digit codes: text that is shown letter by letter

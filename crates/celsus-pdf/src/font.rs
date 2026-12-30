@@ -509,6 +509,12 @@ impl Font {
     }
 
     /// Split a shown string into glyphs.
+    /// Whether the font says itself what its letters are. Without that its text is read off the codes, as the
+    /// letters of its encoding, which they need not be.
+    pub fn names_its_letters(&self) -> bool {
+        self.to_unicode.is_some()
+    }
+
     pub fn decode(&self, bytes: &[u8]) -> Vec<Glyph> {
         let codes: Vec<(u32, usize)> = match self.kind {
             FontKind::Composite => self.cmap.codes(bytes, 2),
