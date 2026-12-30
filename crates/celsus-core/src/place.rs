@@ -589,6 +589,11 @@ fn build(
                     .values()
                     .map(|&i| &items[i].block.rect)
                     .all(|t| !t.overlaps(r, 0.5) || within(r, t))
+                // Nor does the mark of an item of a list go anywhere: the item stays beside its mark, so the
+                // mark stays where it is, whatever the text over it does.
+                && live
+                    .values()
+                    .all(|&i| mark_beside(items[i].block, [r]).is_none())
                 // Nor is it cut out of something the content draws across it or around it: a tinted ground
                 // too pale to be seen as ink, a frame it stands in.
                 && obstacles
@@ -2801,6 +2806,31 @@ mod tests {
         let a = out.placed[0].as_ref().unwrap();
         assert!(a.size < 10.0 || a.squeeze < 1.0);
         assert!(bottom(a) <= 150.0);
+        assert_eq!(out.moved, [0.0]);
+    }
+
+    #[test]
+    fn the_dot_of_a_list_stays_beside_its_item() {
+        // A paragraph whose translation is a line shorter, and right under it an item of a list with its dot
+        // drawn before it. The item stays on its line, and so does the dot: it does not close up to the
+        // paragraph as a figure that stood there would.
+        let layout = page(vec![
+            block("a", 100.0, 300.0, 100.0, 3, false),
+            block("item", 115.0, 300.0, 137.0, 1, false),
+        ]);
+        let dot = Body {
+            rect: Rect {
+                x0: 104.0,
+                y0: 141.0,
+                x1: 108.0,
+                y1: 145.0,
+            },
+            movable: true,
+        };
+        let texts = [("a", words(1.6)), ("item", words(0.6))];
+        let out = solve_bodies(&layout, &[dot], &texts);
+        let item = out.placed[1].as_ref().unwrap();
+        assert_eq!(item.lines[0].baseline, 145.5);
         assert_eq!(out.moved, [0.0]);
     }
 
