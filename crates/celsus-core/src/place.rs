@@ -2114,8 +2114,8 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
     type Type = (u32, bool, bool);
     let mut text: std::collections::BTreeMap<Type, f32> = Default::default();
     // By size alone: the smallest, how many lines there are, and the columns.
-    let mut body: std::collections::BTreeMap<u32, (f32, usize, Vec<(f32, f32)>)> =
-        Default::default();
+    type Body = (f32, usize, Vec<(f32, f32)>);
+    let mut body: std::collections::BTreeMap<u32, Body> = Default::default();
     for (i, nd) in nodes.iter().enumerate().take(items.len()) {
         let Some(nd) = nd.as_ref().filter(|nd| nd.kind == Kind::Running) else {
             continue;
