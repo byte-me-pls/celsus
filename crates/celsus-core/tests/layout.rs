@@ -195,6 +195,53 @@ fn an_index_with_no_character_of_its_own_stays_with_its_symbol() {
 }
 
 #[test]
+fn the_full_stop_after_a_formula_is_not_an_exponent() {
+    // The lower part of a fraction set into a sentence, 1+e to the power of -x, and after it the full stop
+    // of the sentence in the size of the text: raised with the exponent, but no part of it.
+    let content = "BT /F1 7 Tf 300 600 Td (1+e) Tj ET\n\
+                   BT /F1 5 Tf 312.5 603.5 Td (-x) Tj ET\n\
+                   BT /F1 10 Tf 319 603.5 Td (.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found: Vec<String> = extracted.layout.blocks.iter().map(|b| b.source()).collect();
+    assert!(found.iter().all(|t| !t.contains("<sup")), "{found:?}");
+}
+
+#[test]
+fn a_title_and_the_smaller_line_under_it_are_two_texts() {
+    // The cover of a report: the name of the company, and under it, centred too and a size smaller, what
+    // the report is.
+    let content = "BT /F1 18 Tf 279.98 600 Td (bean) Tj ET\n\
+                   BT /F1 16 Tf 282.21 560 Td (dune) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert_eq!(extracted.layout.blocks.len(), 2, "{:?}", blocks(content));
+}
+
+#[test]
+fn an_address_under_a_paragraph_keeps_its_lines() {
+    // A paragraph across the page and under it, in its column, whom the letter is to: short lines, none
+    // of which the first word of the next would have fitted on, and still not wrapped text.
+    let content = "BT /F2 10 Tf 72 720 Td (Air toxics are emitted from a wide variety of sources, among them the stationary ones and the mobile) Tj ET\n\
+                   BT /F2 10 Tf 72 708 Td (ones, and the table under this paragraph gives more information on each of the kinds that are known.) Tj ET\n\
+                   BT /F2 10 Tf 72 660 Td (Mr Jonathan P. Silcox) Tj ET\n\
+                   BT /F2 10 Tf 72 648 Td (c/o Elderberry Close) Tj ET\n\
+                   BT /F2 10 Tf 72 636 Td (Wymondham) Tj ET\n\
+                   BT /F2 10 Tf 72 624 Td (Northamptonshire) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert!(
+        found[1].keeps_lines(),
+        "the address was read as a paragraph"
+    );
+}
+
+#[test]
 fn an_index_is_written_lowered_after_the_symbol_in_the_translation() {
     let lang: Language = "tr".parse().unwrap();
     let Some(fonts) = system_fonts(&lang) else {
@@ -348,6 +395,48 @@ fn a_label_of_two_lines_centred_over_its_column_is_one_text() {
     }
     // The rows stay rows: a cell is not joined to the one under it.
     assert!(texts.contains(&"hood".to_owned()) && texts.contains(&"bud".to_owned()));
+}
+
+#[test]
+fn a_label_has_the_room_beside_the_short_line_of_its_neighbour() {
+    let lang: Language = "fr".parse().unwrap();
+    let Some(fonts) = system_fonts(&lang) else {
+        eprintln!("no fonts found, skipping");
+        return;
+    };
+    // The head of a table: a label of two lines, the first short and centred over the second, and level
+    // with that first line the label of the column before. It may grow up to the short line, not only up
+    // to where the long one under it begins.
+    let content = "BT /F1 9 Tf 186.25 600 Td (to) Tj ET\n\
+                   BT /F1 9 Tf 160 589 Td (Weight of body) Tj ET\n\
+                   BT /F1 9 Tf 134 600 Td (No.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    let translations: BTreeMap<_, _> = found
+        .iter()
+        .map(|b| {
+            let text = if b.plain() == "No." {
+                "Nombre".to_owned()
+            } else {
+                b.source()
+            };
+            (b.id.clone(), text)
+        })
+        .collect();
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let report = writer
+        .translate_page(&pages[0], &extracted, &translations, &lang)
+        .unwrap();
+    let number = found.iter().find(|b| b.plain() == "No.").unwrap();
+    let k = report
+        .replaced
+        .iter()
+        .position(|id| id == &number.id)
+        .unwrap();
+    assert_eq!((report.set[k].size, report.set[k].squeeze), (9.0, 1.0));
 }
 
 #[test]

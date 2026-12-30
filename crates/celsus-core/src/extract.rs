@@ -1111,6 +1111,7 @@ pub fn extract_page_in(
             };
             let label = !close
                 && gap < size * 1.7
+                && (prev.size - line.size).abs() <= size * 0.03
                 && ((prev.rect.x0 + prev.rect.x1) - (line.rect.x0 + line.rect.x1)).abs() / 2.0
                     < size * 0.25
                 && (line.rect.x0 - prev.rect.x0).abs() > 0.3
@@ -2334,10 +2335,16 @@ fn attach_scripts(glyphs: &mut [G], rows: &mut Vec<Vec<usize>>) {
                 }
                 // The d of E_d, the max of x_max: Unicode has no small form of it. It goes into its line as
                 // it is, marked as raised or lowered, and is set so again around the words that translate it.
-                None => {
+                // Only where the whole group is that small: a full stop of the text's own size after it is
+                // the end of a sentence around a formula, which stays as it is drawn.
+                None if group
+                    .iter()
+                    .all(|&i| (glyphs[i].size - first.size).abs() <= first.size * 0.1) =>
+                {
                     let way = if raised { 1 } else { -1 };
                     moves.extend(group.iter().map(|&i| (ri, host, i, Err(way))));
                 }
+                None => {}
             }
         }
     }
@@ -2896,8 +2903,16 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
         let full = |w: &[TextLine]| {
             w[0].rect.width() + b.style.font_size * 0.2 + first_word(&w[1]) > measure
         };
+        // Running words, that is: several to a line, each line most of the measure, and none of them set
+        // apart as a whole, as the name of a dish over what is said about it is, or the lines of an address.
+        let prose = |l: &TextLine| {
+            l.text.split_whitespace().count() >= 4
+                && l.rect.width() >= measure * 0.6
+                && !l.spans.first().is_some_and(|s| s.at == 0 && s.style != 0)
+        };
         let wrapped = b.lines.len() >= 3
             && b.lines.windows(2).all(full)
+            && before_last.iter().all(prose)
             && before_last.iter().any(|l| l.rect.width() < measure - 0.5);
         b.separate_lines = (!wrapped
             && crate::layout::lines_end_short(&b.lines, column.0, column.1))

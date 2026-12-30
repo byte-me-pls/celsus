@@ -824,16 +824,34 @@ fn build(
                                 })
                     })
             };
+            // A neighbour that keeps its lines stands beside this block with those of them that are level
+            // with it: the second line of a label, centred under a longer first one, leaves more room than
+            // the label's box says.
+            let (near_x0, near_x1) = if o.keeps_lines() && o.lines.len() > 1 {
+                let level = o
+                    .lines
+                    .iter()
+                    .filter(|l| l.rect.y0 < r.y1 && l.rect.y1 > r.y0);
+                let (x0, x1) = level.fold((f32::MAX, f32::MIN), |(x0, x1), l| {
+                    (x0.min(l.rect.x0), x1.max(l.rect.x1))
+                });
+                if x0 > x1 {
+                    continue;
+                }
+                (x0, x1)
+            } else {
+                (o.rect.x0, o.rect.x1)
+            };
             if o.rect.x0 >= r.x1 - 0.5 {
-                let mut lim = o.rect.x0 - gap;
+                let mut lim = near_x0 - gap;
                 if grows(true) {
-                    lim = lim.min((r.x1 + o.rect.x0 - gap) / 2.0);
+                    lim = lim.min((r.x1 + near_x0 - gap) / 2.0);
                 }
                 lim_r = lim_r.min(lim);
             } else if o.rect.x1 <= r.x0 + 0.5 {
-                let mut lim = o.rect.x1 + gap;
+                let mut lim = near_x1 + gap;
                 if grows(false) {
-                    lim = lim.max((r.x0 + o.rect.x1 + gap) / 2.0);
+                    lim = lim.max((r.x0 + near_x1 + gap) / 2.0);
                 }
                 lim_l = lim_l.max(lim);
             }
