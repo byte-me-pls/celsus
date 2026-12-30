@@ -2903,16 +2903,29 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
         let full = |w: &[TextLine]| {
             w[0].rect.width() + b.style.font_size * 0.2 + first_word(&w[1]) > measure
         };
-        // Running words, that is: several to a line, each line most of the measure, and none of them set
-        // apart as a whole, as the name of a dish over what is said about it is, or the lines of an address.
+        // Running words, that is: more than one to a line or a line that goes on in small letters, each line
+        // most of the measure, and none of them set apart as a whole, as the name of a dish over what is said
+        // about it is, or the lines of an address. A script written without spaces has its words in its
+        // characters. And the lines begin on one edge, after the first, or end on one: those of a title are
+        // centred.
         let prose = |l: &TextLine| {
-            l.text.split_whitespace().count() >= 4
+            let text = l.text.trim();
+            let whole = matches!(l.spans.as_slice(), [s] if s.at == 0 && s.style != 0);
+            (text.split_whitespace().count() >= 2
+                || text.starts_with(char::is_lowercase)
+                || text.chars().filter(|&c| c >= '\u{2E80}').count() >= 6)
                 && l.rect.width() >= measure * 0.6
-                && !l.spans.first().is_some_and(|s| s.at == 0 && s.style != 0)
+                && !whole
+        };
+        let one_edge = |lines: &[TextLine], edge: fn(&TextLine) -> f32| {
+            lines
+                .windows(2)
+                .all(|w| (edge(&w[0]) - edge(&w[1])).abs() < 1.0)
         };
         let wrapped = b.lines.len() >= 3
             && b.lines.windows(2).all(full)
             && before_last.iter().all(prose)
+            && (one_edge(&b.lines[1..], |l| l.rect.x0) || one_edge(before_last, |l| l.rect.x1))
             && before_last.iter().any(|l| l.rect.width() < measure - 0.5);
         b.separate_lines = (!wrapped
             && crate::layout::lines_end_short(&b.lines, column.0, column.1))

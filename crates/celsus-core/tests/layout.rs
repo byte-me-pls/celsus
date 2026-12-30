@@ -348,6 +348,39 @@ fn a_cell_under_a_paragraph_is_wrapped_text() {
 }
 
 #[test]
+fn a_narrow_cell_with_a_word_to_a_line_is_wrapped_text() {
+    // The same in a narrow column, where a long word takes a line to itself and goes on in small letters.
+    let content = "BT /F2 10 Tf 72 720 Td (Air toxics are emitted from a wide variety of sources, among them the stationary ones and the mobile) Tj ET\n\
+                   BT /F2 10 Tf 72 708 Td (ones, and the table under this paragraph gives more information on each of the kinds that are known.) Tj ET\n\
+                   BT /F2 10 Tf 250 660 Td (From 1 to 60 min, with) Tj ET\n\
+                   BT /F2 10 Tf 250 648 Td (autodisconnection) Tj ET\n\
+                   BT /F2 10 Tf 250 636 Td (whenever it is done) Tj ET\n\
+                   BT /F2 10 Tf 250 624 Td (here.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert!(!found[1].keeps_lines(), "the cell was read as lines");
+}
+
+#[test]
+fn the_centred_lines_of_a_title_are_not_wrapped_text() {
+    // Three lines centred over the text of the page: what the report is, the dates it covers, the year.
+    let content = "BT /F1 10 Tf 250 720 Td (Summary by Received Date) Tj ET\n\
+                   BT /F1 10 Tf 253 708 Td (07/01/2015 - 03/25/2016) Tj ET\n\
+                   BT /F1 10 Tf 280 696 Td (fiscal year) Tj ET\n\
+                   BT /F2 10 Tf 72 660 Td (Air toxics are emitted from a wide variety of sources, among them the stationary ones and the mobile) Tj ET\n\
+                   BT /F2 10 Tf 72 648 Td (ones, and the table under this paragraph gives more information on each of the kinds that are known.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert!(found[0].keeps_lines(), "the title was read as a paragraph");
+}
+
+#[test]
 fn the_first_words_of_the_cells_of_a_column_do_not_make_a_column() {
     // Three cells, one under the other, each a paragraph set to a measure that begins with the same word, and
     // after it the wide space of a line stretched to that measure: at one place, cell after cell.
@@ -437,6 +470,55 @@ fn a_label_has_the_room_beside_the_short_line_of_its_neighbour() {
         .position(|id| id == &number.id)
         .unwrap();
     assert_eq!((report.set[k].size, report.set[k].squeeze), (9.0, 1.0));
+}
+
+#[test]
+fn the_items_of_a_list_are_no_larger_than_the_paragraph_over_them() {
+    let lang: Language = "fr".parse().unwrap();
+    let Some(fonts) = system_fonts(&lang) else {
+        eprintln!("no fonts found, skipping");
+        return;
+    };
+    // A paragraph, and set in from it the items of a list in the same type, down to the foot of the page.
+    // The translation of the paragraph is longer than it has room for: it is set smaller, and the items,
+    // which would fit as they are, with it.
+    let content = "BT /F2 10 Tf 72 100 Td (Air toxics are emitted from a wide variety of sources, among them the stationary ones and the mobile) Tj ET\n\
+                   BT /F2 10 Tf 72 88 Td (ones, and the list under this paragraph gives more information on each of the kinds that are known.) Tj ET\n\
+                   78 72 3 3 re f BT /F2 10 Tf 86 70 Td (The stationary sources of the first kind) Tj ET\n\
+                   78 54 3 3 re f BT /F2 10 Tf 86 52 Td (The mobile sources of the second kind) Tj ET\n\
+                   78 36 3 3 re f BT /F2 10 Tf 86 34 Td (All the others, which are few) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 4, "{:?}", blocks(content));
+    let translations: BTreeMap<_, _> = found
+        .iter()
+        .map(|b| {
+            let text = if b.lines.len() == 2 {
+                format!("{} and they are told apart here with care.", b.source())
+            } else {
+                b.source().replace("kind", "sort").replace("few", "odd")
+            };
+            (b.id.clone(), text)
+        })
+        .collect();
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let report = writer
+        .translate_page(&pages[0], &extracted, &translations, &lang)
+        .unwrap();
+    let sizes: Vec<f32> = found
+        .iter()
+        .map(|b| {
+            let k = report.replaced.iter().position(|id| id == &b.id).unwrap();
+            report.set[k].size
+        })
+        .collect();
+    assert!(sizes[0] < 10.0, "{sizes:?}");
+    assert!(
+        sizes.iter().all(|s| (s - sizes[0]).abs() < 0.01),
+        "{sizes:?}"
+    );
 }
 
 #[test]

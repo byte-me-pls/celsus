@@ -1911,7 +1911,12 @@ fn in_the_text(nodes: &[Option<Node>], items: &[Item]) -> Vec<Option<f32>> {
         for &(i, gap) in nd.above.iter().filter(|(i, _)| *i < n) {
             let over = nodes[i].as_ref().unwrap();
             let edge = (nd.r.x0 - over.r.x0).abs() < 1.5 || (nd.r.x1 - over.r.x1).abs() < 1.5;
-            if edge
+            // The items of a list are set in from the paragraph over them, and those of a list within the
+            // list further in.
+            let inset = (nd.r.x0 - over.r.x0).abs() <= nd.size0 * 4.0
+                && nd.align == Align::Left
+                && over.align == Align::Left;
+            if (edge || inset)
                 && gap <= nd.size0 * 1.5
                 && alike(nd, &items[j].block.style, over, &items[i].block.style)
             {
@@ -2104,7 +2109,9 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
     }
     // A line among paragraphs is no larger than the paragraphs came out: those of its type that did not have
     // to go far down.
-    let mut text: std::collections::BTreeMap<(u32, bool, bool), f32> = Default::default();
+    // Nor is a line in their type that stands in their column: an item of a list under a heading.
+    type Type = (u32, bool, bool);
+    let mut text: std::collections::BTreeMap<Type, (f32, Vec<(f32, f32)>)> = Default::default();
     for (i, nd) in nodes.iter().enumerate().take(items.len()) {
         let Some(nd) = nd.as_ref().filter(|nd| nd.kind == Kind::Running) else {
             continue;
@@ -2112,21 +2119,33 @@ fn even_columns(nodes: &[Option<Node>], items: &[Item], shapes: &mut [Option<Sha
         let s = &items[i].block.style;
         let now = scale(shapes, i);
         if now >= 0.85 {
-            let least = text
+            let (least, columns) = text
                 .entry(((nd.size0 * 4.0).round() as u32, s.bold, s.italic))
-                .or_insert(1.0);
+                .or_insert((1.0, Vec::new()));
             *least = least.min(now);
+            columns.push((nd.r.x0, nd.r.x1.max(nd.right)));
         }
     }
-    for i in (0..items.len()).filter(|&i| lines[i]) {
+    for i in 0..items.len() {
         if !shapes[i].as_ref().is_some_and(|s| s.own) {
             continue;
         }
         let nd = nodes[i].as_ref().unwrap();
         let s = &items[i].block.style;
-        let Some(&least) = text.get(&((nd.size0 * 4.0).round() as u32, s.bold, s.italic)) else {
+        let Some((least, columns)) = text.get(&((nd.size0 * 4.0).round() as u32, s.bold, s.italic))
+        else {
             continue;
         };
+        let listed = nd.kind == Kind::Single
+            && !items[i].companion
+            && nd.align == Align::Left
+            && columns
+                .iter()
+                .any(|c| nd.r.x0 >= c.0 - 1.5 && nd.r.x1 <= c.1 + 1.5);
+        if !lines[i] && !listed {
+            continue;
+        }
+        let least = *least;
         let shape = shapes[i].as_mut().unwrap();
         if shape.size > nd.size0 * least + 0.01 {
             shape.size = nd.size0 * least;
