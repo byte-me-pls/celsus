@@ -69,6 +69,8 @@ pub struct BookWriter<'d> {
     forms_done: BTreeSet<ObjRef>,
     /// Looks at the pages, from the first page that is written on.
     eye: std::cell::OnceCell<crate::see::Eye>,
+    /// Set while a page is only tried: how its blocks would be set, and nothing is written.
+    trial: Option<Vec<(BlockId, f32)>>,
 }
 
 /// On a page with more bodies than this, none is moved: it is a page of many small things, not of figures.
@@ -109,6 +111,7 @@ impl<'d> BookWriter<'d> {
             embedders: HashMap::new(),
             forms_done: BTreeSet::new(),
             eye: std::cell::OnceCell::new(),
+            trial: None,
         }
     }
 
@@ -120,6 +123,23 @@ impl<'d> BookWriter<'d> {
         let font = self.fonts.faces()[face].font.clone();
         self.embedders.insert(face, (FontEmbedder::new(font), r));
         r
+    }
+
+    /// Try the translations on the page without writing it: for each block that would be replaced, the size
+    /// its own text needs as a part of the size of the original (1.0 where it fits as it is), and 0.0 for a
+    /// block that finds no room at any size. A block set smaller only to match others of its kind counts by
+    /// what it needs itself.
+    pub fn fit(
+        &mut self,
+        page: &Page,
+        extracted: &ExtractedPage,
+        translations: &BTreeMap<BlockId, String>,
+        to: &crate::Language,
+    ) -> celsus_pdf::Result<Vec<(BlockId, f32)>> {
+        self.trial = Some(Vec::new());
+        let done = self.translate_page(page, extracted, translations, to);
+        let fits = self.trial.take().unwrap_or_default();
+        done.map(|_| fits)
     }
 
     /// Replace the given blocks of one page with their translations.
@@ -848,6 +868,16 @@ impl<'d> BookWriter<'d> {
             None => (solved, layout, obstacles, bodies),
         };
         let placed = solved.placed;
+        if let Some(fits) = self.trial.as_mut() {
+            for (entry, placed) in entries.iter().zip(&placed) {
+                if !entry.companion {
+                    let size = entry.block.style.font_size.max(0.1);
+                    let part = placed.as_ref().map_or(0.0, |p| (p.own / size).min(1.0));
+                    fits.push((entry.block.id.clone(), part));
+                }
+            }
+            return Ok(report);
+        }
         // The bodies that moved: where each was, with a point of the paper around it, how far down it went (or
         // up, counted below nothing), and the colour of the paper it leaves behind.
         let lowered = |r: &Rect, by: f32| Rect {

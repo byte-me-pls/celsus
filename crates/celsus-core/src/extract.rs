@@ -1089,7 +1089,24 @@ pub fn extract_page_in(
                     || typescript.is_some_and(|by| (leading / size - by).abs() <= by * 0.15))
                 && prev.rect.width() > size * 15.0
                 && (line.rect.x0 - prev.rect.x0).abs() < size * 3.0;
-            if !(overlap && similar && gap > -size * overlaps && (close || double)) {
+            // The label over a column of a table, set on two lines that are each centred over the column:
+            // its lines are closer to one another than the rows under it are, and both are words.
+            let worded = |l: &Line| {
+                line_text(&glyphs, &l.glyphs)
+                    .chars()
+                    .any(char::is_alphabetic)
+            };
+            let label = !close
+                && gap < size * 1.7
+                && ((prev.rect.x0 + prev.rect.x1) - (line.rect.x0 + line.rect.x1)).abs() / 2.0
+                    < size * 0.25
+                && (line.rect.x0 - prev.rect.x0).abs() > 0.3
+                && prev.rect.width() < size * 15.0
+                && worded(prev)
+                && worded(line)
+                && next_leading[li].is_none_or(|n| n > leading * 1.2)
+                && before.is_none_or(|b| (leading - b).abs() <= leading * 0.15);
+            if !(overlap && similar && gap > -size * overlaps && (close || double || label)) {
                 return false;
             }
             let stands = on_page(line.rect);
@@ -1159,7 +1176,7 @@ pub fn extract_page_in(
                 .iter()
                 .all(|&i| (lines[i].rect.x0 - block_x0).abs() < 1.0);
             let indented = g.len() >= 2 && flush && line.rect.x0 > prev.rect.x0 + size * 0.7;
-            !((short_prev && !centred) || indented || spaced)
+            label || !((short_prev && !centred) || indented || spaced)
         });
         // A text that many others were begun after is left alone. Only those that share its width count:
         // the cells of a table in the next column are read in between, and are not in the way.
@@ -1465,6 +1482,17 @@ pub fn extract_page_in(
             })
         {
             b.align = Align::Right;
+        }
+        // Lines far apart that stand over one another's middle and begin at different places: the label over
+        // a column, on two lines.
+        if b.align == Align::Left
+            && second.y0 - first.y1 > b.style.font_size * 0.5
+            && (second.x0 - first.x0).abs() > 0.3
+            && b.lines.windows(2).all(|w| {
+                ((w[0].rect.x0 + w[0].rect.x1) - (w[1].rect.x0 + w[1].rect.x1)).abs() / 2.0 < tol
+            })
+        {
+            b.align = Align::Center;
         }
         if b.align == Align::Left
             && ((first.x0 + first.x1) - (second.x0 + second.x1)).abs() / 2.0 < tol
@@ -1781,6 +1809,7 @@ fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<
     let mut edges = Vec::new();
     // Where rows begin.
     let mut starts = Vec::new();
+    let mut row_start = vec![f32::NAN; rows.len()];
     // The usual space between words of each row. A justified line stretches its spaces, and a typesetter puts
     // more after a full stop: such a space is a little wider than the others of its line, while the gap
     // between two columns is much wider.
@@ -1813,6 +1842,7 @@ fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<
             }
             if prev.is_none() {
                 starts.push(g.rect.x0);
+                row_start[ri] = g.rect.x0;
             }
             if let Some(p) = prev {
                 let gap = g.rect.x0 - p.rect.x1;
@@ -1907,6 +1937,40 @@ fn find_gutters(glyphs: &[G], rows: &[Vec<usize>]) -> std::collections::HashSet<
             && !neighbour_gap
             && word_space[gap.row].is_some_and(|usual| gap.x1 - gap.x0 < usual * 2.2);
         if sentence {
+            continue;
+        }
+        // A paragraph whose first words are the same as those of the paragraphs around it (each cell of a
+        // table that begins "Cases of") has its first space at one place, cell after cell, as a column would.
+        // A column is clear on every line, though: here the lines right above or below, of the same paragraph,
+        // run on across the place where the column would begin.
+        let begins = |row: usize, x: f32| {
+            gaps.iter()
+                .filter(|o| o.row == row && o.wide && o.x1 <= x + 0.1)
+                .map(|o| o.x1)
+                .fold(row_start[row], f32::max)
+        };
+        let from = begins(gap.row, gap.x0);
+        let column_beside = gaps.iter().any(|o| {
+            o.row != gap.row
+                && o.wide
+                && (glyphs[o.after].baseline - baseline).abs() < size * 3.0
+                && (o.x1 - gap.x1).abs() < 1.0
+        });
+        let runs_on = gap.x1 - gap.x0 < size * 2.0
+            && !column_beside
+            && rows.iter().enumerate().any(|(ro, row)| {
+                ro != gap.row
+                    && row.iter().map(|&i| &glyphs[i]).any(|g| {
+                        !g.space
+                            && (g.size - size).abs() < size * 0.05
+                            && (g.baseline - baseline).abs() > size * 0.5
+                            && (g.baseline - baseline).abs() < size * 2.6
+                            && g.rect.x0 < gap.x1 - 0.5
+                            && g.rect.x1 > gap.x1 - (gap.x1 - gap.x0).min(size * 0.5)
+                            && (begins(ro, g.rect.x0) - from).abs() < 1.0
+                    })
+            });
+        if runs_on {
             continue;
         }
         let shared_edge = edges.iter().filter(|e| (*e - gap.x0).abs() < 1.0).count() >= 3;
@@ -2788,7 +2852,27 @@ fn mark_separate_lines(blocks: &mut [TextBlock]) {
                     .trim_end()
                     .ends_with(['-', crate::layout::SOFT_HYPHEN])
             });
-        b.separate_lines = crate::layout::lines_end_short(&b.lines, column.0, column.1)
+        // A cell of a table under a paragraph stands in the paragraph's column and stops far short of its
+        // edge, line after line. Its text is still wrapped to a measure of its own: on none of its lines
+        // would the first word of the next have fitted, and the entries of a list do not come out like that.
+        let measure = b.lines.iter().map(|l| l.rect.width()).fold(0.0, f32::max);
+        let first_word = |l: &TextLine| {
+            let text = l.text.trim();
+            let all = text.chars().count().max(1) as f32;
+            let word = text
+                .split_whitespace()
+                .next()
+                .map_or(0, |w| w.chars().count()) as f32;
+            l.rect.width() * word / all
+        };
+        let full = |w: &[TextLine]| {
+            w[0].rect.width() + b.style.font_size * 0.2 + first_word(&w[1]) > measure
+        };
+        let wrapped = b.lines.len() >= 3
+            && b.lines.windows(2).all(full)
+            && before_last.iter().any(|l| l.rect.width() < measure - 0.5);
+        b.separate_lines = (!wrapped
+            && crate::layout::lines_end_short(&b.lines, column.0, column.1))
             || numbers * 2 >= of
             || (of >= 3 && stops == of)
             || listed;

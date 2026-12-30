@@ -148,6 +148,15 @@ struct Session<'a> {
     limits: BTreeMap<BlockId, usize>,
 }
 
+/// A label, a cell or a line of a list whose own text has to be set smaller than this part of the original's
+/// size is asked for again, shorter.
+pub const SMALL: f32 = 0.85;
+/// Running text is asked for again only when it comes out smaller than this: a paragraph a little smaller than
+/// it was still reads, and loses more by being cut down than a label does.
+pub const VERY_SMALL: f32 = 0.7;
+/// The part of its size a shorter translation is asked to fit at.
+const NEARLY: f32 = 0.93;
+
 /// After this many unusable answers in a row the run stops: the model is not up to the job.
 const UNUSABLE: usize = 8;
 
@@ -241,6 +250,63 @@ impl Session<'_> {
                  say the same in fewer characters."
             )
         })
+    }
+
+    /// Ask once more for the translations that came out too small on the page. `fits` says, for each of them,
+    /// what size its text needs as a part of the original's ([`BookWriter::fit`]). Each is asked for again with
+    /// the count of characters that would let it stand near its full size; an answer is taken where it is
+    /// sound and shorter. One request, and no error from it stops the page: what cannot be had shorter is set
+    /// as it is.
+    fn shorten(
+        &mut self,
+        fits: &[(BlockId, f32)],
+        blocks: &[(BlockId, String)],
+        translations: &mut BTreeMap<BlockId, String>,
+        before: &str,
+        after: &str,
+    ) {
+        let mut again: Vec<(BlockId, String, usize)> = Vec::new();
+        for (id, part) in fits {
+            let (Some(text), Some((_, source))) =
+                (translations.get(id), blocks.iter().find(|(b, _)| b == id))
+            else {
+                continue;
+            };
+            let used = length_in(&crate::inline::without_tags(text), &self.options.to);
+            // What would fit at nearly the full size; a text that found no room at all is asked at half.
+            let part = if *part > 0.0 { *part / NEARLY } else { 0.5 };
+            let most = (used as f32 * part.clamp(0.5, 0.95)) as usize;
+            if used < 4 || most < 2 {
+                continue;
+            }
+            self.limits.insert(id.clone(), most);
+            again.push((id.clone(), source.clone(), used));
+        }
+        for batch in again.chunks(40) {
+            let asked: Vec<(BlockId, String)> = batch
+                .iter()
+                .map(|(id, source, _)| (id.clone(), source.clone()))
+                .collect();
+            let feedback = vec![
+                "Set on the page, the translations of these blocks came out much smaller than the text \
+                 around them, because they are longer than the room where they stand. Say the same in at \
+                 most max_chars characters: a shorter word, or an abbreviation a reader still understands, \
+                 reads better than type too small to read."
+                    .to_owned(),
+            ];
+            let Ok(texts) = self.ask(asked, before, after, feedback) else {
+                return;
+            };
+            for ((id, source, used), text) in batch.iter().zip(texts) {
+                let text = strip_source_glosses(source, &text);
+                let now = length_in(&crate::inline::without_tags(&text), &self.options.to);
+                if now < *used && check(&crate::layout::short_leaders(source), &text).is_empty() {
+                    let key = self.key(source);
+                    self.cache.put(&key, &text);
+                    translations.insert(id.clone(), text);
+                }
+            }
+        }
     }
 
     /// Take note of an answer that could not be used. Too many in a row end the run.
@@ -692,6 +758,26 @@ pub fn translate_document(
         if missing > 0 && session.offline {
             // A page that is only partly translated stays as it was.
             continue;
+        }
+        // What came out too small where it stands is asked for once more, shorter.
+        let mut translations = translations;
+        if missing == 0
+            && !session.offline
+            && let Ok(fits) = writer.fit(page, &extracted, &translations, &options.to)
+        {
+            let fits: Vec<(BlockId, f32)> = fits
+                .into_iter()
+                .filter(|(id, part)| {
+                    let running = extracted
+                        .layout
+                        .blocks
+                        .iter()
+                        .find(|b| &b.id == id)
+                        .is_some_and(|b| b.lines.len() >= 2 && !b.keeps_lines());
+                    *part < if running { VERY_SMALL } else { SMALL }
+                })
+                .collect();
+            session.shorten(&fits, &blocks, &mut translations, &before, &after);
         }
         let report = match writer.translate_page(page, &extracted, &translations, &options.to) {
             Ok(r) => r,

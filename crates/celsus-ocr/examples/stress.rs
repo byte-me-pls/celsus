@@ -159,6 +159,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     })
                     .collect();
+                // What the page would ask for again, shorter: the part of its size each block's own text needs.
+                let fits: BTreeMap<_, f32> = writer
+                    .fit(page, &extracted, &translations, &to)
+                    .map_err(|e| format!("fit: {e}"))?
+                    .into_iter()
+                    .collect();
                 let report = writer
                     .translate_page(page, &extracted, &translations, &to)
                     .map_err(|e| format!("write: {e}"))?;
@@ -180,6 +186,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "size": b.style.font_size,
                         "chars": b.plain().chars().count(),
                         "room": celsus_core::pipeline::room(b, &to),
+                        "fit": fits.get(&b.id),
                         "length": translations.get(&b.id).map(|t| celsus_core::pipeline::length_in(&celsus_core::inline::without_tags(t), &to)),
                         "source": b.source(),
                         "text": b.plain().chars().take(80).collect::<String>(),

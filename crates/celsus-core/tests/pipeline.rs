@@ -497,3 +497,80 @@ fn a_line_with_no_more_room_is_asked_for_a_shorter_translation() {
         Some("Kitabın ilk sayfası")
     );
 }
+
+/// Gives each label a long translation, and a short one once it is told that the long one came out small.
+struct Roomy {
+    asked: std::cell::RefCell<Vec<TranslationRequest>>,
+}
+
+impl Translator for Roomy {
+    fn name(&self) -> String {
+        "roomy".into()
+    }
+    fn translate(
+        &self,
+        request: &TranslationRequest,
+    ) -> Result<(Vec<String>, Usage), TranslateError> {
+        self.asked.borrow_mut().push(request.clone());
+        let told = request.feedback.iter().any(|f| f.contains("smaller"));
+        let texts = request
+            .blocks
+            .iter()
+            .map(|(_, text)| {
+                let lines: Vec<&str> = text
+                    .lines()
+                    .map(|line| match (line, told) {
+                        ("Value of the thing", _) => "Bir şeyin değeri",
+                        (_, false) => "Adlandırılması",
+                        (_, true) => "Adı",
+                    })
+                    .collect();
+                lines.join("\n")
+            })
+            .collect();
+        Ok((texts, Usage::default()))
+    }
+}
+
+#[test]
+fn a_label_that_came_out_small_on_the_page_is_asked_for_again_shorter() {
+    let to: Language = "tr".parse().unwrap();
+    let Some(fonts) = fonts(&to) else { return };
+    // Three rows of a table without rules: a label of four letters, and the next column close behind it.
+    let rows = "Name) Tj 60 0 Td (Value of the thing) Tj -60 -16 Td (Size) Tj 60 0 Td (Value of the thing) \
+                Tj -60 -16 Td (Kind) Tj 60 0 Td (Value of the thing";
+    let doc = celsus_pdf::Document::load(book(&[rows])).unwrap();
+    let mut options = Options::new(to.clone());
+    options.retry_secs = 0;
+    let mut cache: BTreeMap<String, String> = BTreeMap::new();
+    let provider = Roomy {
+        asked: Default::default(),
+    };
+    let cancel = AtomicBool::new(false);
+    translate_document(
+        &doc,
+        &fonts,
+        &provider,
+        &options,
+        &mut cache,
+        &mut |_| {},
+        &cancel,
+    )
+    .unwrap();
+    let asked = provider.asked.borrow();
+    // A word of four letters is held to no count, so the long answer was taken at first. Tried on the page,
+    // the labels with a row under them had to stay on their line at little more than half their size, and
+    // went back in one request with the room they have. The last one took a second line under the table.
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    let again = &asked[1];
+    assert_eq!(again.blocks.len(), 2);
+    assert!(again.limits.values().all(|&max| (2..14).contains(&max)));
+    for label in ["Name", "Size"] {
+        assert_eq!(
+            cache.get(&cache_key(&to, label)).map(String::as_str),
+            Some("Adı")
+        );
+    }
+    // The column beside them fitted as it was and is not asked for again.
+    assert!(again.blocks.iter().all(|(_, t)| t != "Value of the thing"));
+}

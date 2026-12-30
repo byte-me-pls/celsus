@@ -233,6 +233,75 @@ fn a_raised_figure_does_not_break_a_double_spaced_paragraph() {
 }
 
 #[test]
+fn a_cell_under_a_paragraph_is_wrapped_text() {
+    // A paragraph across the page, and under it the cell of a table: four lines set ragged, far short of the
+    // edge the paragraph reaches. On none of them would the first word of the next have fitted.
+    let content = "BT /F2 10 Tf 72 720 Td (Air toxics are emitted from a wide variety of sources, among them the stationary ones and the mobile) Tj ET\n\
+                   BT /F2 10 Tf 72 708 Td (ones, and the table under this paragraph gives more information on each of the kinds that are known.) Tj ET\n\
+                   BT /F2 10 Tf 250 660 Td (Emissions of ten tons a year or) Tj ET\n\
+                   BT /F2 10 Tf 250 648 Td (combinations of any one air toxic) Tj ET\n\
+                   BT /F2 10 Tf 250 636 Td (pollutant in the area, or twenty) Tj ET\n\
+                   BT /F2 10 Tf 250 624 Td (everywhere else.) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    assert_eq!(found.len(), 2, "{:?}", blocks(content));
+    assert!(!found[1].keeps_lines(), "the cell was read as lines");
+    assert!(found[1].plain().ends_with("or twenty everywhere else."));
+}
+
+#[test]
+fn the_first_words_of_the_cells_of_a_column_do_not_make_a_column() {
+    // Three cells, one under the other, each a paragraph set to a measure that begins with the same word, and
+    // after it the wide space of a line stretched to that measure: at one place, cell after cell.
+    let cell = |y: f32| {
+        format!(
+            "BT /F1 10 Tf 300 {y} Td (Cases) Tj ET\n\
+             BT /F1 10 Tf 336 {y} Td (of fever were reported from the village) Tj ET\n\
+             BT /F1 10 Tf 300 {} Td (and the district team looked into the outbreak) Tj ET\n\
+             BT /F1 10 Tf 300 {} Td (and treated all of them there.) Tj ET\n",
+            y - 12.0,
+            y - 24.0
+        )
+    };
+    let found = blocks(&[700.0, 640.0, 580.0].map(cell).concat());
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(
+        found.iter().all(|t| t.starts_with("Cases of fever")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_label_of_two_lines_centred_over_its_column_is_one_text() {
+    // The head of a table set with wide spacing: two labels of two lines, each line centred over its column,
+    // and the rows under them further apart than the lines of a label are.
+    let content = "BT /F1 10 Tf 100 600 Td (abandoned) Tj ET\n\
+                   BT /F1 10 Tf 113.9 578 Td (pond) Tj ET\n\
+                   BT /F1 10 Tf 200 600 Td (enough) Tj ET\n\
+                   BT /F1 10 Tf 205.56 578 Td (open) Tj ET\n\
+                   BT /F1 10 Tf 100 549 Td (bean) Tj ET\n\
+                   BT /F1 10 Tf 200 549 Td (dune) Tj ET\n\
+                   BT /F1 10 Tf 100 520 Td (hood) Tj ET\n\
+                   BT /F1 10 Tf 200 520 Td (bud) Tj ET\n\
+                   BT /F1 10 Tf 100 491 Td (debug) Tj ET\n\
+                   BT /F1 10 Tf 200 491 Td (bone) Tj ET\n";
+    let doc = celsus_pdf::Document::load(page(content)).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let found = &extracted.layout.blocks;
+    let texts: Vec<String> = found.iter().map(|b| b.plain().replace('\n', " ")).collect();
+    assert_eq!(texts.len(), 8, "{texts:?}");
+    for label in ["abandoned pond", "enough open"] {
+        let b = &found[texts.iter().position(|t| t == label).expect(label)];
+        assert_eq!(b.align, celsus_core::layout::Align::Center);
+    }
+    // The rows stay rows: a cell is not joined to the one under it.
+    assert!(texts.contains(&"hood".to_owned()) && texts.contains(&"bud".to_owned()));
+}
+
+#[test]
 fn a_label_leaves_fewer_chinese_characters_than_it_has_letters() {
     use celsus_core::pipeline::room;
     let doc = celsus_pdf::Document::load(page(

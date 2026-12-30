@@ -120,6 +120,9 @@ pub struct Placed {
     pub lines: Vec<Line>,
     /// How far the block moved down from where its original stood.
     pub shift: f32,
+    /// The size the block needed by itself, before the others of its kind were brought to one size with it:
+    /// smaller than the original where its own text is too long for its place.
+    pub own: f32,
 }
 
 /// One rung of the ladder. Every rung takes at most as much room as the one before.
@@ -970,6 +973,30 @@ fn build(
         // text and stays where it is, and the line stays with it.
         let drawn = obstacles.iter().chain(bodies.iter().map(|body| &body.rect));
         anchored |= mark_beside(b, drawn).is_some();
+        // And so is a cell of a table whose next column was read as one text of several lines: the cells
+        // stand beside its lines, one each, and a cell that went onto a second line would stand on the row
+        // under it.
+        if b.lines.len() == 1 {
+            let level = |o: &TextBlock, c: &TextBlock| {
+                o.lines
+                    .iter()
+                    .any(|l| (l.baseline - c.lines[0].baseline).abs() < size0 * 0.3)
+            };
+            anchored |= layout.blocks.iter().any(|o| {
+                o.id != b.id
+                    && o.lines.len() >= 2
+                    && (o.rect.x1 <= r.x0 || o.rect.x0 >= r.x1)
+                    && level(o, b)
+                    && layout.blocks.iter().any(|c| {
+                        c.id != b.id
+                            && c.id != o.id
+                            && c.lines.len() == 1
+                            && c.rect.x0 < r.x1
+                            && c.rect.x1 > r.x0
+                            && level(o, c)
+                    })
+            });
+        }
         // A block that has to stay in its place does not go lower than its original did. It may still take the
         // empty room beside it, as any heading may.
         if state.restrict[i] >= 2 || it.confined || it.boxed {
@@ -1654,6 +1681,8 @@ fn attempt(
         .collect();
     let mut lifts = 0usize;
     let mut evened = false;
+    // The rung each block stood on when the page first fitted, before any was moved for the sake of others.
+    let mut own: Option<Vec<usize>> = None;
     let (shapes, top) = loop {
         let mut shapes: Vec<Option<Shape>> = (0..n + m)
             .map(|i| {
@@ -1686,6 +1715,7 @@ fn attempt(
         let Some((v, bottom)) = violation else {
             if !evened {
                 evened = true;
+                own = Some(level.clone());
                 if even_out(nodes, items, &mut level) {
                     continue;
                 }
@@ -1804,11 +1834,15 @@ fn attempt(
                 }
             })
             .collect();
+        let alone = own
+            .as_ref()
+            .map_or(shape.size, |own| shape_of(i, items, nd, own[i], cache).size);
         placed[i] = Some(Placed {
             size: shape.size,
             squeeze: shape.squeeze,
             lines,
             shift,
+            own: alone.max(shape.size),
         });
     }
     match conflict(
