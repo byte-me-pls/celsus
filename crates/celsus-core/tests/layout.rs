@@ -558,6 +558,12 @@ fn words_under_a_box_painted_later_are_not_read() {
     assert!(read.iter().any(|t| t == "Seen by all"), "{read:?}");
     assert!(read.iter().any(|t| t == "Written later"), "{read:?}");
     assert!(!read.iter().any(|t| t.contains("Hidden")), "{read:?}");
+    // Two boxes side by side that meet in the middle of the words hide them as one does.
+    let read = texts(
+        "0.8 0.8 0.8 rg 290 640 43 80 re f 0.5 0.5 0.5 rg 333 640 160 80 re f",
+        "",
+    );
+    assert!(!read.iter().any(|t| t.contains("Hidd")), "{read:?}");
     // The same box in thin paint; and one that lies on some of the letters only, which leaves the others.
     let thin = "/ExtGState << /G1 << /ca 0.4 >> >>";
     let read = texts(&format!("q /G1 gs {lid} Q"), thin);
@@ -1078,6 +1084,41 @@ fn an_accent_set_over_a_letter_from_another_font_is_part_of_its_line() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("The speed q"), "{found:?}");
     assert!(found[0].ends_with("says."), "{found:?}");
+}
+
+/// The vowel signs of Devanagari are letters by name and marks by place. Set on their consonants from a second
+/// font, as some programs write them, they are part of the line like any accent.
+#[test]
+fn a_vowel_sign_set_on_its_letter_from_another_font_is_part_of_its_line() {
+    // `/F5` writes the sign for "e" (U+0947) for `A` and the one for "i" (U+093F) for `B`.
+    let signs = CHINESE
+        .replace("<8336>", "<0947>")
+        .replace("<6C34>", "<093F>");
+    let mut content = String::new();
+    for (k, x) in [72.0, 122.0, 172.0, 222.0, 272.0].into_iter().enumerate() {
+        content += &format!(
+            "BT /F1 12 Tf {x} 700 Td (word{k} m) Tj ET\nBT /F5 12 Tf {} 700 Td ({}) Tj ET\n",
+            x + 38.0,
+            if k % 2 == 0 { "A" } else { "B" }
+        );
+    }
+    let pdf = String::from_utf8(page(&content)).unwrap().replace(
+        &format!("<< /Length {} >>\nstream\n{CHINESE}", CHINESE.len()),
+        &format!("<< /Length {} >>\nstream\n{signs}", signs.len()),
+    );
+    let pdf = pdf.as_bytes()[..pdf.find("xref\n").unwrap()].to_vec();
+    let doc = celsus_pdf::Document::load(pdf).unwrap();
+    let pages = doc.pages().unwrap();
+    let found: Vec<String> = extract_page(&doc, &pages[0], 1)
+        .unwrap()
+        .layout
+        .blocks
+        .iter()
+        .map(|b| b.plain())
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("word0"), "{found:?}");
+    assert!(found[0].contains("word4"), "{found:?}");
 }
 
 /// A heading made bold without a bold font: the same words drawn again and again, each time a hair to the

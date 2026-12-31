@@ -259,10 +259,10 @@ pub fn extract_page_in(
                 continue;
             }
             // Under something painted later, all of it: it is not on the page a reader sees.
-            let b = &g.bounds;
-            if lids.iter().any(|c| {
-                c[0] <= b[0] + 0.5 && c[1] <= b[1] + 0.5 && c[2] >= b[2] - 0.5 && c[3] >= b[3] - 0.5
-            }) {
+            // (A mark of no width is as wide as a hair here.)
+            let [x0, y0, x1, y1] = g.bounds;
+            let thin = ((1.0 - (x1 - x0)) / 2.0).max(0.0);
+            if under([x0 - thin, y0, x1 + thin, y1], &lids, 0) {
                 continue;
             }
             // Clipped by the centre, a glyph may still show an edge: it is wiped if it lies under a letter
@@ -1888,6 +1888,33 @@ fn looks_like_code(text: &str) -> bool {
     call || snake || dotted || (inner_upper && !chars[0].is_uppercase())
 }
 
+/// Whether nothing of `b` shows between the boxes painted over it: one may lie on its upper part and its
+/// neighbour on the rest, as the cells of a table do. A hair's breadth at an edge is no letter.
+fn under(b: [f32; 4], lids: &[[f32; 4]], depth: usize) -> bool {
+    if depth > 0 && (b[2] - b[0] <= 0.5 || b[3] - b[1] <= 0.5) {
+        return true;
+    }
+    let Some(c) = lids
+        .iter()
+        .find(|c| c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1])
+    else {
+        return false;
+    };
+    if depth >= 6 {
+        return false;
+    }
+    // What the box leaves of it: a strip at each side, and above and below between them.
+    let (x0, x1) = (b[0].max(c[0]), b[2].min(c[2]));
+    [
+        [b[0], b[1], c[0].min(b[2]), b[3]],
+        [c[2].max(b[0]), b[1], b[2], b[3]],
+        [x0, b[1], x1, c[1].min(b[3])],
+        [x0, c[3].max(b[1]), x1, b[3]],
+    ]
+    .into_iter()
+    .all(|rest| under(rest, lids, depth + 1))
+}
+
 /// What is left to see of each drawing. A filled rectangle drawn later hides what lies under it: the art of a
 /// cover often runs on under the panel that holds the text, and is no picture beside that text.
 fn uncovered(paths: &[interp::PathItem]) -> Vec<Option<[f32; 4]>> {
@@ -2194,7 +2221,13 @@ fn unmix(glyphs: &[G], content: &PageContent, row: Vec<usize>) -> Vec<Vec<usize>
             let over = a.x1.min(b.x1) - b.x0;
             // An accent set over a letter from another font, the dot of a derivative, is on its letter and
             // not a second text: only letters lying on letters are two texts.
-            let letters = |i: usize| glyphs[i].text.chars().any(char::is_alphanumeric);
+            // So is a vowel sign of Devanagari or Bengali, which is a letter by name and a mark by place.
+            let letters = |i: usize| {
+                glyphs[i]
+                    .text
+                    .chars()
+                    .any(|c| c.is_alphanumeric() && !sits_on_a_letter(c))
+            };
             if over > a.width().min(b.width()) * 0.5 && key(p) != key(i) && letters(p) && letters(i)
             {
                 clash.push((key(p), key(i)));
@@ -2522,6 +2555,16 @@ pub(crate) fn is_rtl(c: char) -> bool {
     matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
         && !is_mark(c)
         && !c.is_numeric()
+}
+
+/// A sign of any writing that is set on, under or around the letter before it and has no place of its own
+/// in the line.
+fn sits_on_a_letter(c: char) -> bool {
+    use unicode_linebreak::{BreakClass, break_property};
+    matches!(
+        break_property(c as u32),
+        BreakClass::CombiningMark | BreakClass::ZeroWidthJoiner
+    )
 }
 
 /// Marks that sit on a letter: the points of Hebrew, the vowels and signs of Arabic.
