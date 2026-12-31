@@ -529,6 +529,28 @@ fn the_items_of_a_list_are_no_larger_than_the_paragraph_over_them() {
     );
 }
 
+/// An item of a list that is a few words and a formula has more letters in the fonts of the formula than in
+/// its own. The words say what the text looks like: set with serifs, it is written with serifs.
+#[test]
+fn the_words_of_a_line_give_its_look_not_the_letters_of_its_formula() {
+    let serif = |name: &str| {
+        let content = "BT /F2 10 Tf 72 700 Td (The adjoint dynamics, ) Tj \
+                       /F1 10 Tf (DqtvtutDfqtvtutqtvtut) Tj ET";
+        let pdf = String::from_utf8(page(content))
+            .unwrap()
+            .replace("/BaseFont /Helvetica ", &format!("/BaseFont /{name} "));
+        let pdf = pdf.as_bytes()[..pdf.find("xref\n").unwrap()].to_vec();
+        let doc = celsus_pdf::Document::load(pdf).unwrap();
+        let pages = doc.pages().unwrap();
+        extract_page(&doc, &pages[0], 1).unwrap().layout.blocks[0]
+            .style
+            .serif
+    };
+    assert!(serif("PYEEEW+CMMI10"));
+    // More words in another face than in its own: the line is in that face.
+    assert!(!serif("MetaPlusBook"));
+}
+
 #[test]
 fn roman_at_the_end_of_a_name_is_the_upright_cut_not_a_face_with_serifs() {
     // A page with one line in each of three faces, named as the upright cuts of type families are.

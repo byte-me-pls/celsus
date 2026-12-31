@@ -2773,6 +2773,18 @@ fn run_style(content: &PageContent, run: usize, size: f32) -> TextStyle {
     }
 }
 
+/// A font that formulas are set in: the letters and signs of mathematics, by the names such fonts go by.
+fn formula_font(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let name = lower.rsplit('+').next().unwrap_or(&lower);
+    [
+        "cmmi", "cmsy", "cmex", "cmmib", "cmbsy", "msam", "msbm", "eufm", "rsfs", "txmi", "pxmi",
+    ]
+    .iter()
+    .any(|k| name.starts_with(k))
+        || name.contains("math")
+}
+
 /// Bold, italic, serif, monospace, colour and font name.
 type StyleKey = (bool, bool, bool, bool, [u8; 3], String);
 
@@ -2797,6 +2809,16 @@ fn dominant_style(
         votes
     };
     let mut votes = count(|c| c.is_alphabetic());
+    // The letters of a formula are in fonts of their own, and a line can hold more of them than of words.
+    // The words say what the text looks like.
+    let words: BTreeMap<usize, usize> = votes
+        .iter()
+        .filter(|(run, _)| !formula_font(&content.runs[**run].font.name))
+        .map(|(&run, &n)| (run, n))
+        .collect();
+    if !words.is_empty() {
+        votes = words;
+    }
     if votes.is_empty() {
         votes = count(|c| c.is_alphanumeric());
     }
