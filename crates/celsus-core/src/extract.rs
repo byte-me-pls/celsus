@@ -760,7 +760,11 @@ pub fn extract_page_in(
                 }
             }
             current.push(i);
-            if !g.space {
+            // A sign set on a letter that is already there (a vowel sign under its consonant) ends no word:
+            // what comes next is measured from the letter, which reaches further and stands on the line.
+            let on_letter = last_ink.is_some_and(|p| g.rect.x1 <= glyphs[p].rect.x1 + 0.5)
+                && g.text.chars().all(sits_on_a_letter);
+            if !g.space && !on_letter {
                 last_ink = Some(i);
             }
         }

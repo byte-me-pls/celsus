@@ -1121,6 +1121,36 @@ fn a_vowel_sign_set_on_its_letter_from_another_font_is_part_of_its_line() {
     assert!(found[0].contains("word4"), "{found:?}");
 }
 
+/// A vowel sign is set under its consonant, a little lower than the line. The word after it is as far from
+/// the consonant as any word of a justified line: the line goes on, and is not cut there as the cells of a
+/// table are, which stand apart on baselines of their own.
+#[test]
+fn a_sign_under_a_letter_does_not_end_its_line() {
+    let signs = CHINESE
+        .replace("<8336>", "<0947>")
+        .replace("<6C34>", "<093F>");
+    let content = "BT /F5 12 Tf 72 700 Td (The line goes on m) Tj ET\n\
+                   BT /F5 12 Tf 165.05 699.2 Td (A) Tj ET\n\
+                   BT /F5 12 Tf 180.55 700 Td (and on to its end) Tj ET\n";
+    let pdf = String::from_utf8(page(content)).unwrap().replace(
+        &format!("<< /Length {} >>\nstream\n{CHINESE}", CHINESE.len()),
+        &format!("<< /Length {} >>\nstream\n{signs}", signs.len()),
+    );
+    let pdf = pdf.as_bytes()[..pdf.find("xref\n").unwrap()].to_vec();
+    let doc = celsus_pdf::Document::load(pdf).unwrap();
+    let pages = doc.pages().unwrap();
+    let found: Vec<String> = extract_page(&doc, &pages[0], 1)
+        .unwrap()
+        .layout
+        .blocks
+        .iter()
+        .map(|b| b.plain())
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("The line goes on m"), "{found:?}");
+    assert!(found[0].ends_with("and on to its end"), "{found:?}");
+}
+
 /// A heading made bold without a bold font: the same words drawn again and again, each time a hair to the
 /// side. It is read once, and as bold. Words printed twice on the same spot are only printed twice.
 #[test]
