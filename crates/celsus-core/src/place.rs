@@ -1846,15 +1846,15 @@ fn attempt(
                     top + nd.base_off * shape.size / nd.size0 + shape.leading * k as f32
                 };
                 // A justified paragraph written in a language read from the right is justified there too:
-                // its lines begin at the right edge, behind the indent of the first, and reach the left one.
+                // its lines begin at the right edge and reach the left one.
                 let spread = nd.align == Align::Right
                     && b.align == Align::Justify
                     && nd.kind == Kind::Running;
                 let x = match nd.align {
                     Align::Left | Align::Justify => nd.left + indent,
                     Align::Center => (nd.left + nd.right - w) / 2.0,
-                    Align::Right if spread => nd.right - indent - w,
-                    Align::Right => nd.right - w,
+                    // (What a line keeps clear of at the left is its indent here, at the right its `clear`.)
+                    Align::Right => nd.right - clear - w,
                 };
                 Line {
                     text: text.clone(),

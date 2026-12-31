@@ -731,6 +731,43 @@ fn a_title_of_two_lines_set_flush_right_stays_flush_right() {
     assert_eq!(blocks[0].align, celsus_core::layout::Align::Right);
 }
 
+/// A heading is printed, covered with a white box and printed again on the box. The copy under the box is
+/// not read, and it goes with the copy that is: the translated page does not keep the old words under it.
+#[test]
+fn a_copy_under_a_box_goes_with_the_words_printed_over_it() {
+    let tr: Language = "tr".parse().unwrap();
+    let text = "İki kez basılmış bir başlık";
+    let Some(fonts) = fonts_for(&tr, text) else {
+        return;
+    };
+    let content = "BT /F1 14 Tf 72 700 Td (A heading printed twice) Tj ET\n\
+                   1 1 1 rg 60 690 300 30 re f\n\
+                   0 0 0 rg BT /F1 14 Tf 72 700 Td (A heading printed twice) Tj ET";
+    let doc = celsus_pdf::Document::load(page_pdf(content, "")).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    assert_eq!(extracted.layout.blocks.len(), 1);
+    let block = &extracted.layout.blocks[0];
+    assert_eq!(block.plain(), "A heading printed twice");
+    let translations = BTreeMap::from([(block.id.clone(), text.to_string())]);
+    let mut writer = BookWriter::new(&doc, &fonts);
+    writer
+        .translate_page(&pages[0], &extracted, &translations, &tr)
+        .unwrap();
+    let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let back_pages = back.pages().unwrap();
+    let read = extract_page(&back, &back_pages[0], 1).unwrap();
+    let all: String = read
+        .content
+        .runs
+        .iter()
+        .flat_map(|r| &r.glyphs)
+        .map(|g| g.text.as_str())
+        .collect();
+    assert!(!all.contains("heading"), "{all}");
+    assert!(all.contains("başlık"), "{all}");
+}
+
 /// A paragraph set flush at both edges is flush at both in Arabic too: its lines begin at the right edge and
 /// all but the last reach the left one.
 #[test]

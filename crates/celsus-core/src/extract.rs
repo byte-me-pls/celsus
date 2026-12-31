@@ -262,12 +262,10 @@ pub fn extract_page_in(
             // (A mark of no width is as wide as a hair here.)
             let [x0, y0, x1, y1] = g.bounds;
             let thin = ((1.0 - (x1 - x0)) / 2.0).max(0.0);
-            if under([x0 - thin, y0, x1 + thin, y1], &lids, 0) {
-                continue;
-            }
+            let covered = under([x0 - thin, y0, x1 + thin, y1], &lids, 0);
             // Clipped by the centre, a glyph may still show an edge: it is wiped if it lies under a letter
-            // that is read.
-            if !g.visible {
+            // that is read. So is a covered one: the same words are often printed again on top of the box.
+            if !g.visible || covered {
                 if !hidden && !g.text.chars().all(char::is_whitespace) {
                     clipped.push(G {
                         space: false,
