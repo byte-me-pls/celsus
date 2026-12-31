@@ -2462,6 +2462,7 @@ mod tests {
             fill,
             stroke: [0; 3],
             pen: 0.0,
+            covers: None,
             after: 0,
         };
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect { x0, y0, x1, y1 };

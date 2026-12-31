@@ -529,6 +529,43 @@ fn the_items_of_a_list_are_no_larger_than_the_paragraph_over_them() {
     );
 }
 
+/// Words that a box painted later lies on are not on the page a reader sees: a slide's note under the cell
+/// beside it. They are not read. Under a box of thin paint, a mark made with a highlighter, they are.
+#[test]
+fn words_under_a_box_painted_later_are_not_read() {
+    let texts = |box_: &str, more: &str| -> Vec<String> {
+        let content = format!(
+            "BT /F1 12 Tf 72 700 Td (Seen by all) Tj ET\n\
+             BT /F1 12 Tf 300 700 Td (Hidden note) Tj ET\n{box_}\n\
+             BT /F1 12 Tf 300 660 Td (Written later) Tj ET"
+        );
+        let pdf = String::from_utf8(page(&content))
+            .unwrap()
+            .replace("/Resources << ", &format!("/Resources << {more} "));
+        let pdf = pdf.as_bytes()[..pdf.find("xref\n").unwrap()].to_vec();
+        let doc = celsus_pdf::Document::load(pdf).unwrap();
+        let pages = doc.pages().unwrap();
+        extract_page(&doc, &pages[0], 1)
+            .unwrap()
+            .layout
+            .blocks
+            .iter()
+            .map(|b| b.plain())
+            .collect()
+    };
+    let lid = "0.8 0.8 0.8 rg 290 640 200 80 re f";
+    let read = texts(lid, "");
+    assert!(read.iter().any(|t| t == "Seen by all"), "{read:?}");
+    assert!(read.iter().any(|t| t == "Written later"), "{read:?}");
+    assert!(!read.iter().any(|t| t.contains("Hidden")), "{read:?}");
+    // The same box in thin paint; and one that lies on some of the letters only, which leaves the others.
+    let thin = "/ExtGState << /G1 << /ca 0.4 >> >>";
+    let read = texts(&format!("q /G1 gs {lid} Q"), thin);
+    assert!(read.iter().any(|t| t == "Hidden note"), "{read:?}");
+    let read = texts("0.8 0.8 0.8 rg 330 640 200 80 re f", "");
+    assert!(read.iter().any(|t| t == "Hidde"), "{read:?}");
+}
+
 /// An item of a list that is a few words and a formula has more letters in the fonts of the formula than in
 /// its own. The words say what the text looks like: set with serifs, it is written with serifs.
 #[test]

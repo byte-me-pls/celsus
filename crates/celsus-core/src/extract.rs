@@ -231,11 +231,23 @@ pub fn extract_page_in(
     let mut scan_glyphs: HashSet<GlyphRef> = HashSet::new();
     let mut rotated_runs = Vec::new();
     let mut clipped: Vec<G> = Vec::new();
+    // What was painted over after a run of text was drawn: the text under it is not seen on the page.
+    let lids: Vec<(usize, [f32; 4])> = content
+        .paths
+        .iter()
+        .filter_map(|p| Some((p.after, p.covers?)))
+        .filter(|(_, c)| c[2] - c[0] > 2.0 && c[3] - c[1] > 2.0)
+        .collect();
     for (ri, run) in content.runs.iter().enumerate() {
         if run.render_mode == 7 || run.size < 1.0 {
             continue;
         }
         let hidden = run.render_mode == 3;
+        let lids: Vec<[f32; 4]> = lids
+            .iter()
+            .filter(|(after, _)| *after > ri)
+            .map(|(_, c)| *c)
+            .collect();
         if run.angle.abs() > 0.02 {
             if !hidden {
                 rotated_runs.push(ri);
@@ -244,6 +256,13 @@ pub fn extract_page_in(
         }
         for (gi, g) in run.glyphs.iter().enumerate() {
             if g.text.is_empty() {
+                continue;
+            }
+            // Under something painted later, all of it: it is not on the page a reader sees.
+            let b = &g.bounds;
+            if lids.iter().any(|c| {
+                c[0] <= b[0] + 0.5 && c[1] <= b[1] + 0.5 && c[2] >= b[2] - 0.5 && c[3] >= b[3] - 0.5
+            }) {
                 continue;
             }
             // Clipped by the centre, a glyph may still show an edge: it is wiped if it lies under a letter
@@ -3209,6 +3228,7 @@ mod tests {
             fill: [255, 255, 255],
             stroke: [0; 3],
             pen: 0.0,
+            covers: None,
             after: 0,
         };
         let art = path([100.0, 100.0, 300.0, 300.0], false, false, true);

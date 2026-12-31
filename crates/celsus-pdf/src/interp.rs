@@ -220,6 +220,10 @@ pub struct PathItem {
     pub pen: f32,
     /// How many text runs had been drawn before it: a filled path covers the earlier text it lies on.
     pub after: usize,
+    /// The part of the page a filled rectangle paints over so that nothing under it shows: all of it that its
+    /// clip lets through, where the paint is plain. None for any other shape and for paint that is thin,
+    /// mixed with what it lies on, or a pattern.
+    pub covers: Option<Bounds>,
 }
 
 #[derive(Debug, Default)]
@@ -257,6 +261,11 @@ struct GState {
     render_mode: u8,
     /// Bounding box of the clipping path; glyphs outside it are not visible.
     clip: Bounds,
+    /// What is under the paint shows through it: it is thinner than full, mixed with what it lies on, or
+    /// masked.
+    thin: bool,
+    mixed: bool,
+    masked: bool,
 }
 
 impl Default for GState {
@@ -279,6 +288,9 @@ impl Default for GState {
             rise: 0.0,
             render_mode: 0,
             clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+            thin: false,
+            mixed: false,
+            masked: false,
         }
     }
 }
@@ -734,6 +746,27 @@ impl Interpreter<'_> {
                         .and_then(|n| self.font(resources, n).map(|f| (f, n.to_vec())));
                     gs.font_size = num(o, 1);
                 }
+                b"gs" => {
+                    let state = o.first().and_then(Object::as_name).and_then(|n| {
+                        let all = self.doc.get_in(resources, "ExtGState")?;
+                        let entry = all.as_dict()?.get(n)?.clone();
+                        self.doc.resolve(&entry).ok()
+                    });
+                    if let Some(d) = state.as_deref().and_then(Object::as_dict) {
+                        if let Some(alpha) = self.doc.get_in(d, "ca").and_then(|o| o.as_f64()) {
+                            gs.thin = alpha < 0.999;
+                        }
+                        if let Some(mode) = self.doc.get_in(d, "BM") {
+                            let name = mode
+                                .as_name()
+                                .or_else(|| mode.as_array()?.first()?.as_name());
+                            gs.mixed = !matches!(name, Some(b"Normal" | b"Compatible"));
+                        }
+                        if let Some(mask) = self.doc.get_in(d, "SMask") {
+                            gs.masked = mask.as_name() != Some(b"None");
+                        }
+                    }
+                }
                 b"Tc" => gs.char_spacing = num(o, 0),
                 b"Tw" => gs.word_spacing = num(o, 0),
                 b"Tz" => gs.h_scale = num(o, 0) / 100.0,
@@ -880,6 +913,7 @@ impl Interpreter<'_> {
                                     stroke: gs.stroke,
                                     pen: 0.0,
                                     after: self.out.runs.len(),
+                                    covers: None,
                                 });
                                 continue;
                             }
@@ -892,6 +926,19 @@ impl Interpreter<'_> {
                                 stroke: gs.stroke,
                                 pen: if stroked { pen as f32 } else { 0.0 },
                                 after: self.out.runs.len(),
+                                covers: (filled
+                                    && is_rect
+                                    && subpaths.len() == 1
+                                    && !(gs.thin || gs.mixed || gs.masked)
+                                    && gs.fill_components < OTHER)
+                                    .then(|| {
+                                        [
+                                            bounds[0].max(gs.clip[0]),
+                                            bounds[1].max(gs.clip[1]),
+                                            bounds[2].min(gs.clip[2]),
+                                            bounds[3].min(gs.clip[3]),
+                                        ]
+                                    }),
                             });
                         }
                     }
