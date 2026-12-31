@@ -1006,6 +1006,21 @@ fn a_cluster_reads_as_its_actual_text_not_as_its_glyphs() {
     assert_eq!(blocks(content), vec!["kind".to_string()]);
 }
 
+/// The dot of a derivative is set over its letter from another font. It lies on the letter and is part of
+/// the line: the letters under such marks are not a second text printed over the first.
+#[test]
+fn an_accent_set_over_a_letter_from_another_font_is_part_of_its_line() {
+    let content = "BT /F1 12 Tf 72 700 Td (The speed q) Tj ET\n\
+                   BT /F2 12 Tf 133.4 700 Td (\\250) Tj ET\n\
+                   BT /F1 12 Tf 142.05 700 Td (is as q) Tj ET\n\
+                   BT /F2 12 Tf 171.4 700 Td (\\250) Tj ET\n\
+                   BT /F1 12 Tf 180.07 700 Td (says.) Tj ET\n";
+    let found = blocks(content);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("The speed q"), "{found:?}");
+    assert!(found[0].ends_with("says."), "{found:?}");
+}
+
 /// A heading made bold without a bold font: the same words drawn again and again, each time a hair to the
 /// side. It is read once, and as bold. Words printed twice on the same spot are only printed twice.
 #[test]

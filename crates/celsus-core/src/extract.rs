@@ -2173,7 +2173,11 @@ fn unmix(glyphs: &[G], content: &PageContent, row: Vec<usize>) -> Vec<Vec<usize>
         if let Some(p) = last {
             let (a, b) = (&glyphs[p].rect, &glyphs[i].rect);
             let over = a.x1.min(b.x1) - b.x0;
-            if over > a.width().min(b.width()) * 0.5 && key(p) != key(i) {
+            // An accent set over a letter from another font, the dot of a derivative, is on its letter and
+            // not a second text: only letters lying on letters are two texts.
+            let letters = |i: usize| glyphs[i].text.chars().any(char::is_alphanumeric);
+            if over > a.width().min(b.width()) * 0.5 && key(p) != key(i) && letters(p) && letters(i)
+            {
                 clash.push((key(p), key(i)));
             }
         }
