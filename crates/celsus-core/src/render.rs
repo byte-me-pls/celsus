@@ -1179,8 +1179,6 @@ impl<'d> BookWriter<'d> {
                     .into_iter()
                     .map(|(style, text)| (style, shaper.of(style).shape_line(text, size_of(style))))
                     .collect();
-                let (px, py) = (cx0 + f64::from(line.x), cy1 - f64::from(line.baseline));
-                writeln!(draw, "1 0 0 1 {} {} Tm", real(px), real(py)).unwrap();
                 // Justified lines spread the free space over their spaces. A line far too short for that (the
                 // words would drift apart) is left ragged.
                 let spaces = shaped
@@ -1198,6 +1196,16 @@ impl<'d> BookWriter<'d> {
                     }
                     _ => 0.0,
                 };
+                // A line set from the right grows to the left by what it is stretched.
+                let grown = match line.fill {
+                    Some(fill) if line.from_right && per_space > 0.0 => fill - line.width,
+                    _ => 0.0,
+                };
+                let (px, py) = (
+                    cx0 + f64::from(line.x - grown),
+                    cy1 - f64::from(line.baseline),
+                );
+                writeln!(draw, "1 0 0 1 {} {} Tm", real(px), real(py)).unwrap();
                 for (style, piece) in &shaped {
                     let wanted = style
                         .checked_sub(1)
@@ -1274,10 +1282,15 @@ impl<'d> BookWriter<'d> {
                         .fill
                         .filter(|f| *f > line.width && *f - line.width < *f * 0.25)
                         .unwrap_or(line.width);
+                    let x = if line.from_right {
+                        line.x - (width - line.width)
+                    } else {
+                        line.x
+                    };
                     writeln!(
                         draw,
                         "{colour} rg {} {} {} {} re f",
-                        real(cx0 + f64::from(line.x)),
+                        real(cx0 + f64::from(x)),
                         real(cy1 - f64::from(line.baseline + drop + thick)),
                         real(f64::from(width)),
                         real(f64::from(thick))

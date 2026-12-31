@@ -110,6 +110,9 @@ pub struct Line {
     pub width: f32,
     /// The width a justified line is stretched to.
     pub fill: Option<f32>,
+    /// The line is set from the right, as Arabic is: what a justified line is stretched by is added at its
+    /// left end.
+    pub from_right: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1842,9 +1845,15 @@ fn attempt(
                 } else {
                     top + nd.base_off * shape.size / nd.size0 + shape.leading * k as f32
                 };
+                // A justified paragraph written in a language read from the right is justified there too:
+                // its lines begin at the right edge, behind the indent of the first, and reach the left one.
+                let spread = nd.align == Align::Right
+                    && b.align == Align::Justify
+                    && nd.kind == Kind::Running;
                 let x = match nd.align {
                     Align::Left | Align::Justify => nd.left + indent,
                     Align::Center => (nd.left + nd.right - w) / 2.0,
+                    Align::Right if spread => nd.right - indent - w,
                     Align::Right => nd.right - w,
                 };
                 Line {
@@ -1852,8 +1861,9 @@ fn attempt(
                     x,
                     baseline,
                     width: w,
-                    fill: (nd.align == Align::Justify && k < last)
+                    fill: ((nd.align == Align::Justify || spread) && k < last)
                         .then_some(width - indent - clear),
+                    from_right: spread,
                 }
             })
             .collect();

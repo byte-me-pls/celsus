@@ -373,10 +373,7 @@ fn the_rule_under_a_heading_is_as_long_as_its_translation() {
         (found, read.layout.blocks[0].rect.x1)
     };
     let (found, words) = rules(end);
-    assert!(
-        words > end + 40.0,
-        "the translation is longer: {words}"
-    );
+    assert!(words > end + 40.0, "the translation is longer: {words}");
     // The old rule is covered in white, and a dark one runs to the end of the new words.
     assert!(
         found
@@ -732,6 +729,53 @@ fn a_title_of_two_lines_set_flush_right_stays_flush_right() {
         "the two lines end together: {lines:?}"
     );
     assert_eq!(blocks[0].align, celsus_core::layout::Align::Right);
+}
+
+/// A paragraph set flush at both edges is flush at both in Arabic too: its lines begin at the right edge and
+/// all but the last reach the left one.
+#[test]
+fn a_justified_paragraph_is_justified_from_the_right() {
+    let ar: Language = "ar".parse().unwrap();
+    let text = "هذه فقرة طويلة من عدة أسطر تبدأ من الحافة اليمنى للعمود وتمتد حتى حافته اليسرى في كل سطر \
+                من أسطرها ما عدا السطر الأخير، كما تُضبط الفقرات في الكتب المطبوعة باللغة العربية، وهي \
+                تكفي لملء أكثر من ثلاثة أسطر كاملة من أسطر هذا العمود العريض على الصفحة قبل أن تنتهي هنا.";
+    let Some(fonts) = fonts_for(&ar, text) else {
+        return;
+    };
+    let line = "The same line of words is set again and again to make a paragraph of one width";
+    let content = format!(
+        "BT /F1 12 Tf 14 TL 72 700 Td ({line}) Tj T* ({line}) Tj T* ({line}) Tj T* ({line}) Tj \
+         T* (and it ends here.) Tj ET"
+    );
+    let doc = celsus_pdf::Document::load(page_pdf(&content, "")).unwrap();
+    let pages = doc.pages().unwrap();
+    let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+    let block = &extracted.layout.blocks[0];
+    assert_eq!(block.align, celsus_core::layout::Align::Justify);
+    let (left, right) = (block.rect.x0, block.rect.x1);
+    let translations = BTreeMap::from([(block.id.clone(), text.to_string())]);
+    let mut writer = BookWriter::new(&doc, &fonts);
+    let report = writer
+        .translate_page(&pages[0], &extracted, &translations, &ar)
+        .unwrap();
+    assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
+    let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+    let back_pages = back.pages().unwrap();
+    let read = extract_page(&back, &back_pages[0], 1).unwrap();
+    let lines: Vec<(f32, f32)> = read
+        .layout
+        .blocks
+        .iter()
+        .flat_map(|b| &b.lines)
+        .map(|l| (l.rect.x0, l.rect.x1))
+        .collect();
+    assert!(lines.len() >= 3, "{lines:?}");
+    for (x0, x1) in &lines[..lines.len() - 1] {
+        assert!((x1 - right).abs() < 3.0, "{lines:?} in {left}..{right}");
+        assert!((x0 - left).abs() < 3.0, "{lines:?} in {left}..{right}");
+    }
+    let (x0, x1) = lines[lines.len() - 1];
+    assert!((x1 - right).abs() < 3.0 && x0 > left + 20.0, "{lines:?}");
 }
 
 /// A page with a paragraph of three lines and, under it, a figure drawn from `foot` up to 660 (in the
