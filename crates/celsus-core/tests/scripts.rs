@@ -374,7 +374,11 @@ fn the_rule_under_a_heading_is_as_long_as_its_translation() {
     };
     let (found, words) = rules(end);
     assert!(words > end + 40.0, "the translation is longer: {words}");
-    // The old rule is covered in white, and a dark one runs to the end of the new words.
+    // The old rule is covered in white, and a dark one runs to the end of the new words. It is drawn after
+    // the white, or the white would cover it too.
+    let white = found.iter().position(|(_, _, c)| *c == [255; 3]);
+    let dark = found.iter().rposition(|(_, _, c)| *c == [0; 3]);
+    assert!(white < dark, "{found:?}");
     assert!(
         found
             .iter()

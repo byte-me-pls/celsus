@@ -1020,7 +1020,14 @@ impl<'d> BookWriter<'d> {
             let in_table = tables
                 .iter()
                 .any(|t| t.holds((b.rect.x0 + b.rect.x1) / 2.0, (b.rect.y0 + b.rect.y1) / 2.0));
-            let at = if in_column.contains(&b.id) || scan || by_a_move || in_table {
+            // And text with a rule of its own under it: the old rule is painted out after the page's own
+            // content, and would take the new one with it.
+            let at = if in_column.contains(&b.id)
+                || scan
+                || by_a_move
+                || in_table
+                || underlined.is_some()
+            {
                 None
             } else {
                 insertion_point(content, refs)
