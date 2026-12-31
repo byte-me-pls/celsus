@@ -331,6 +331,70 @@ fn a_bold_heading_stays_bold_in_another_writing() {
     assert!(written > 0, "no fonts found for any script");
 }
 
+/// A heading is underlined with a rule as long as its words. The translation is longer: the old rule goes
+/// and a rule as long as the new words is drawn under them. A rule that runs on past the words, the line of
+/// a table, stays as it is.
+#[test]
+fn the_rule_under_a_heading_is_as_long_as_its_translation() {
+    let tr: Language = "tr".parse().unwrap();
+    let text = "Yeni bir dilde epeyce daha uzun bir başlık";
+    let Some(fonts) = fonts_for(&tr, text) else {
+        return;
+    };
+    let heading = "BT /F1 14 Tf 72 700 Td (The Constitution of 1869) Tj ET";
+    let measured = celsus_pdf::Document::load(page_pdf(heading, "")).unwrap();
+    let pages = measured.pages().unwrap();
+    let end = extract_page(&measured, &pages[0], 1).unwrap().layout.blocks[0]
+        .rect
+        .x1;
+    // The rules of the page after the translation, as (left, right, colour), and where the words end.
+    let rules = |to: f32| {
+        let content = format!("{heading}\n0.8 w 72 697.5 m {to} 697.5 l S");
+        let doc = celsus_pdf::Document::load(page_pdf(&content, "")).unwrap();
+        let pages = doc.pages().unwrap();
+        let extracted = extract_page(&doc, &pages[0], 1).unwrap();
+        let block = &extracted.layout.blocks[0];
+        let translations = BTreeMap::from([(block.id.clone(), text.to_string())]);
+        let mut writer = BookWriter::new(&doc, &fonts);
+        let report = writer
+            .translate_page(&pages[0], &extracted, &translations, &tr)
+            .unwrap();
+        assert_eq!(report.replaced.len(), 1, "{:?}", report.kept);
+        let back = celsus_pdf::Document::load(writer.finish().unwrap()).unwrap();
+        let back_pages = back.pages().unwrap();
+        let read = extract_page(&back, &back_pages[0], 1).unwrap();
+        let found: Vec<(f32, f32, [u8; 3])> = read
+            .content
+            .paths
+            .iter()
+            .filter(|p| p.filled)
+            .map(|p| (p.bounds[0], p.bounds[2], p.fill))
+            .collect();
+        (found, read.layout.blocks[0].rect.x1)
+    };
+    let (found, words) = rules(end);
+    assert!(
+        words > end + 40.0,
+        "the translation is longer: {words}"
+    );
+    // The old rule is covered in white, and a dark one runs to the end of the new words.
+    assert!(
+        found
+            .iter()
+            .any(|(x0, x1, c)| *c == [255; 3] && *x0 <= 72.0 && *x1 >= end),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(x0, x1, c)| *c == [0; 3] && (x0 - 72.0).abs() < 1.5 && (x1 - words).abs() < 3.0),
+        "{found:?} against {words}"
+    );
+    // The line of a table is no underline.
+    let (found, _) = rules(540.0);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// A page with small black squares and lines of text, written in a font of its own and then into Arabic: the
 /// squares as they are drawn afterwards, and where each line ended before and ends now.
 type Dots = Vec<[f32; 4]>;

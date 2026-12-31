@@ -3185,6 +3185,8 @@ mod tests {
             stroked,
             filled,
             fill: [255, 255, 255],
+            stroke: [0; 3],
+            pen: 0.0,
             after: 0,
         };
         let art = path([100.0, 100.0, 300.0, 300.0], false, false, true);

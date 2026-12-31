@@ -953,6 +953,27 @@ impl<'d> BookWriter<'d> {
             for g in refs {
                 removals.entry(g.run).or_default().insert(g.glyph);
             }
+            // A heading that is underlined: the rule goes with the words it was drawn under, and one as
+            // long as the new words is drawn under them.
+            let underlined = underlines(b, content, page.crop_box);
+            for (under, line) in underlined.iter().flatten().zip(&b.lines) {
+                let out = if carried > 0.3 {
+                    &mut whites_after
+                } else {
+                    &mut whites
+                };
+                let r = &under.rule;
+                writeln!(
+                    out,
+                    "{} rg {} {} {} {} re f",
+                    paper_at(&line.rect),
+                    real(cx0 + f64::from(r.x0 - 0.5)),
+                    real(cy1 - f64::from(r.y1 + 0.5 + carried)),
+                    real(f64::from(r.width() + 1.0)),
+                    real(f64::from(r.height() + 1.0))
+                )
+                .unwrap();
+            }
             // The letters are drawn as narrow as the placement measured them.
             let (size, squeeze) = (placed.size, placed.squeeze * shaper.narrow);
             // The original may have been drawn under a clipping path (a printable area, a frame). A translation
@@ -1239,7 +1260,32 @@ impl<'d> BookWriter<'d> {
                     }
                 }
             }
-            draw.push_str("ET Q\n");
+            draw.push_str("ET\n");
+            if let Some((under, first)) = underlined
+                .as_deref()
+                .and_then(|u| u.first())
+                .zip(b.lines.first())
+            {
+                let colour = under.colour.map(|c| real(f64::from(c) / 255.0)).join(" ");
+                let (drop, thick) = (under.rule.y0 - first.baseline, under.rule.height().max(0.3));
+                for line in &placed.lines {
+                    // As far as the line is drawn: a justified line is spread to its measure.
+                    let width = line
+                        .fill
+                        .filter(|f| *f > line.width && *f - line.width < *f * 0.25)
+                        .unwrap_or(line.width);
+                    writeln!(
+                        draw,
+                        "{colour} rg {} {} {} {} re f",
+                        real(cx0 + f64::from(line.x)),
+                        real(cy1 - f64::from(line.baseline + drop + thick)),
+                        real(f64::from(width)),
+                        real(f64::from(thick))
+                    )
+                    .unwrap();
+                }
+            }
+            draw.push_str("Q\n");
             drawn += 1;
             if !entry.companion {
                 report.replaced.push(b.id.clone());
@@ -2173,6 +2219,52 @@ impl Measure for Styled<'_> {
     }
 }
 
+/// A rule drawn under a line of text, in the page's own measure from its top left: where it is, how thick,
+/// and its colour.
+#[derive(Debug, Clone, Copy)]
+struct Underline {
+    rule: Rect,
+    colour: [u8; 3],
+}
+
+/// The rule under each line of `block`, where every line has one as long as itself: a heading that is
+/// underlined. A longer rule is the side of a box or the line of a table, a shorter one marks a word.
+fn underlines(block: &TextBlock, content: &PageContent, crop: [f64; 4]) -> Option<Vec<Underline>> {
+    let [cx0, _, _, cy1] = crop.map(|v| v as f32);
+    let size = block.style.font_size;
+    block
+        .lines
+        .iter()
+        .map(|l| {
+            content.paths.iter().find_map(|p| {
+                // A stroked line has no height of its own: its pen gives it one.
+                let half = if p.stroked && !p.filled {
+                    p.pen / 2.0
+                } else {
+                    0.0
+                };
+                let rule = Rect {
+                    x0: p.bounds[0] - cx0,
+                    y0: cy1 - p.bounds[3] - half,
+                    x1: p.bounds[2] - cx0,
+                    y1: cy1 - p.bounds[1] + half,
+                };
+                let under = rule.y0 - l.baseline;
+                (rule.height() <= (size * 0.12).max(1.2)
+                    && rule.width() >= size
+                    && under >= -size * 0.05
+                    && under <= size * 0.35
+                    && (rule.x0 - l.rect.x0).abs() <= size * 0.4
+                    && (rule.x1 - l.rect.x1).abs() <= size * 0.4)
+                    .then_some(Underline {
+                        rule,
+                        colour: if p.filled { p.fill } else { p.stroke },
+                    })
+            })
+        })
+        .collect()
+}
+
 /// What is drawn on a page, for cutting its tables: letters, pictures and curves may not be cut through, the
 /// sides of boxes and rules may not be stretched.
 fn table_ink(content: &PageContent, crop: [f64; 4]) -> widen::Ink {
@@ -2355,6 +2447,8 @@ mod tests {
             stroked: false,
             filled: true,
             fill,
+            stroke: [0; 3],
+            pen: 0.0,
             after: 0,
         };
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect { x0, y0, x1, y1 };

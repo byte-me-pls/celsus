@@ -215,6 +215,9 @@ pub struct PathItem {
     pub stroked: bool,
     pub filled: bool,
     pub fill: [u8; 3],
+    /// The colour of the pen and its width on the page, where the path was stroked.
+    pub stroke: [u8; 3],
+    pub pen: f32,
     /// How many text runs had been drawn before it: a filled path covers the earlier text it lies on.
     pub after: usize,
 }
@@ -874,6 +877,8 @@ impl Interpreter<'_> {
                                     stroked: false,
                                     filled: true,
                                     fill: gs.stroke,
+                                    stroke: gs.stroke,
+                                    pen: 0.0,
                                     after: self.out.runs.len(),
                                 });
                                 continue;
@@ -884,6 +889,8 @@ impl Interpreter<'_> {
                                 stroked,
                                 filled,
                                 fill: gs.fill,
+                                stroke: gs.stroke,
+                                pen: if stroked { pen as f32 } else { 0.0 },
                                 after: self.out.runs.len(),
                             });
                         }
